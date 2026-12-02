@@ -18,7 +18,7 @@ CONFIGURED = AlertSettings(webhook_url="https://ntfy.sh/t")
 APP_PATH = str(Path(__file__).resolve().parents[1] / "app.py")
 
 # Calls into external sources whose failures must reach the alert pipeline.
-EXTERNAL_CALLS = {"fetch_entsoe_prices", "load_with_checks", "get_connections", "get_usage_range"}
+EXTERNAL_CALLS = {"fetch_entsoe_prices", "fetch_entsoe_prices_cached", "load_with_checks", "get_connections", "get_usage_range"}
 
 
 def _called_names(node):

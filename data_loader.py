@@ -152,6 +152,19 @@ def prices_to_local_quarter_hours(price_df: pd.DataFrame) -> pd.DataFrame:
         "day_ahead_price": df["day_ahead_price"].to_numpy().repeat(n),
     })
 
+def fetch_entsoe_prices_cached(api_key: str, start_date: pd.Timestamp, end_date: pd.Timestamp,
+                               cache=None) -> pd.DataFrame:
+    """Like `fetch_entsoe_prices`, but only asks ENTSO-E for days not cached yet.
+
+    Same result format and errors (`EntsoeFetchError`). Uses the process-wide
+    `price_cache.default_cache()` unless a cache is given. Looks up
+    `fetch_entsoe_prices` at call time, so tests can patch it.
+    """
+    import price_cache
+
+    cache = cache if cache is not None else price_cache.default_cache()
+    return cache.get(lambda s, e: fetch_entsoe_prices(api_key, s, e), start_date, end_date)
+
 
 def load_price_data(path: Union[str, Path, Any]) -> pd.DataFrame:
     """
@@ -620,6 +633,10 @@ def merge_data(
     """
     Merge meter-data met prijsdata op dichtstbijzijnde timestamp.
     """
+    # merge_asof needs both keys at the same datetime precision; prices can
+    # come from ENTSO-E, the price cache or a file, each with its own unit.
+    if price_df["timestamp"].dtype != meter_df["timestamp"].dtype:
+        price_df = price_df.assign(timestamp=price_df["timestamp"].astype(meter_df["timestamp"].dtype))
     merged = pd.merge_asof(
         meter_df.sort_values("timestamp"),
         price_df.sort_values("timestamp"),

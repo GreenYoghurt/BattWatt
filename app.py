@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 from pathlib import Path
-from data_loader import SmartLoader, load_price_data, fetch_entsoe_prices, prices_to_local_quarter_hours, merge_data, SlimmeMeterPortalAPILoader, EntsoeFetchError
+from data_loader import SmartLoader, load_price_data, fetch_entsoe_prices, fetch_entsoe_prices_cached, prices_to_local_quarter_hours, merge_data, SlimmeMeterPortalAPILoader, EntsoeFetchError
 from slimmemeterportal_client import SlimmeMeterPortalClient, SlimmeMeterPortalError, flatten_usage_range, find_missing_dates
 from energy_providers import Provider, get_energy_tax_incl_vat, tariff_incl_energy_tax
 from battery import get_battery, Battery
@@ -1416,9 +1416,11 @@ def _prepare_simulation_data(meter_df):
     end_date = meter_df['timestamp'].max()
     st.write(f"Marktprijzen ophalen via API ({start_date.date()} tot {end_date.date()})...")
     try:
+        # Only days not fetched before go to ENTSO-E (price_cache.py, issue #54).
         # ENTSO-E gives UTC (and hourly before Oct 2025); meter data is local per
         # quarter-hour. Align before merging, or prices shift 1-2 h and quarter-hours drop.
-        price_df = prices_to_local_quarter_hours(fetch_entsoe_prices(ENTSOE_API_KEY, start_date, end_date))
+        price_df = prices_to_local_quarter_hours(
+            fetch_entsoe_prices_cached(ENTSOE_API_KEY, start_date, end_date))
     except EntsoeFetchError as e:
         st.error("Fout bij ophalen prijzen: " + PRICE_ERROR_MESSAGES.get(
             e.kind, "Onbekende fout bij het ophalen van de marktprijzen."
