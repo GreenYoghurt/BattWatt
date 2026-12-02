@@ -73,6 +73,15 @@ def test_page_heading_is_jortapp():
     assert at.title[0].value == "🔋 JortApp: Thuisbatterij Evaluator"
 
 
+def test_intro_does_not_assume_a_dynamic_contract():
+    # Issue #58: the intro claimed the tool assumes a dynamic contract, also
+    # when fixed contracts are chosen. It must mention both contract types.
+    at = AppTest.from_file(APP_PATH, default_timeout=120).run()
+    intro = next(m.value for m in at.markdown if "salderingsregeling" in m.value)
+    assert "gaat uit van een **dynamisch energiecontract**" not in intro
+    assert "**dynamisch contract**" in intro and "**vast contract**" in intro
+
+
 def test_submit_report_returns_immediately_when_reporting_hangs():
     release = threading.Event()
 

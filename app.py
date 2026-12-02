@@ -893,8 +893,9 @@ st.markdown("""
 Evalueer de impact van een thuisbatterij op je energierekening met de Nederlandse marktdynamiek.
 Upload je **kwartiergegevens** (P1-meterdata per 15 minuten) om te beginnen.
 
-Deze tool gaat uit van een **dynamisch energiecontract** en houdt geen rekening met de
-salderingsregeling — de situatie die vanaf 2027 voor iedereen de werkelijkheid wordt.
+Je kunt rekenen met een **dynamisch contract** (prijs per kwartier) of een **vast contract**
+(normaal- en daltarief), en meerdere contracten naast elkaar vergelijken. De tool houdt geen
+rekening met de salderingsregeling — de situatie die vanaf 2027 voor iedereen de werkelijkheid wordt.
 """)
 st.markdown(
     """
@@ -1881,8 +1882,9 @@ zon je opwekt) en de actuele stroomprijzen.
    laadt en ontlaadt:
    - **PV Prioriteit**: de batterij laadt op met je eigen zonnestroom en gebruikt die
      later, zodat je zo min mogelijk stroom van het net hoeft te kopen.
-   - **Kosten Optimaal**: de batterij kijkt vooruit naar de verwachte stroomprijzen en
-     laadt automatisch op de goedkoopste momenten, om zo veel mogelijk geld te besparen.
+   - **Kosten Optimaal** (alleen bij een dynamisch contract): de batterij kijkt vooruit naar de
+     verwachte stroomprijzen en laadt automatisch op de goedkoopste momenten, om zo veel
+     mogelijk geld te besparen.
 5. **Klik op simuleren** — je ziet meteen hoeveel je zou besparen, met een duidelijke
    uitleg van de kosten en grafieken van je verbruik.
 

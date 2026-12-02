@@ -89,7 +89,8 @@ The purchase price, supplier mark-ups, and feed-in revenue are calculated identi
 way; only the tax base changes.
 
 **The web app always builds its `Provider` with `net_metering=False`** (`app.py`) — it only ever
-models the post-salderingsregeling, dynamic-contract world described in the landing page text,
+models the post-salderingsregeling world described in the landing page text (for both dynamic
+and fixed contracts),
 even though `Provider` itself supports both regimes. There's currently no UI toggle to evaluate
 the net-metering scenario. `Provider` also accepts a `selling_fee_net_metering` flag, but it is
 not read anywhere in the cost formulas yet — it's reserved for a possible future
