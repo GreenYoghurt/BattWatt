@@ -37,9 +37,14 @@ def _meter_df():
 
 
 def _fake_prices(api_key, start_date, end_date, country_code="NL"):
+    # Like the real ENTSO-E fetch: tz-naive *UTC* timestamps. app.py converts
+    # them to local time (prices_to_local_quarter_hours) before merging.
     rng = pd.date_range(start_date.floor("D"), end_date.ceil("D"), freq="15min")
     phase = np.linspace(0, 4 * np.pi, len(rng))
-    return pd.DataFrame({"timestamp": rng, "day_ahead_price": 80 + 50 * np.sin(phase)})  # EUR/MWh
+    utc = (rng.tz_localize("Europe/Amsterdam", ambiguous="NaT", nonexistent="NaT")
+              .tz_convert("UTC").tz_localize(None))
+    df = pd.DataFrame({"timestamp": utc, "day_ahead_price": 80 + 50 * np.sin(phase)})  # EUR/MWh
+    return df.dropna(subset=["timestamp"]).reset_index(drop=True)
 
 
 @pytest.fixture
@@ -71,7 +76,8 @@ def _expected_baseline():
     """The baseline the app should bill: meter data merged with the fake
     prices (EUR/kWh), flows netted per interval, exactly as app.py does."""
     meter = _meter_df()
-    prices = _fake_prices(None, meter["timestamp"].min(), meter["timestamp"].max())
+    prices = data_loader.prices_to_local_quarter_hours(
+        _fake_prices(None, meter["timestamp"].min(), meter["timestamp"].max()))
     merged = data_loader.merge_data(meter, prices)
     merged["day_ahead_price"] = merged["day_ahead_price"] / 1000
     merged = merged.set_index("timestamp", drop=False)

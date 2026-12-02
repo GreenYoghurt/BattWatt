@@ -41,7 +41,10 @@ Every 15-minute interval contributes to five running totals, each summed over th
 dataset and computed by `Provider.calculate_flexible_costs_breakdown()`:
 
 1. **Marktprijs inkoop** (wholesale purchase cost) — you pay the ENTSO-E day-ahead price for
-   every kWh you draw from the grid, VAT included:
+   every kWh you draw from the grid, VAT included. ENTSO-E publishes prices in UTC (hourly until
+   October 2025, per quarter-hour after); the app converts them to local time and gives each
+   quarter-hour of your meter data the price of the hour or quarter-hour it falls in
+   (`data_loader.prices_to_local_quarter_hours()`):
    ```
    marktprijs_inkoop = (1 + 21% VAT) * Σ(consumption_kwh[t] * day_ahead_price[t])
    ```
