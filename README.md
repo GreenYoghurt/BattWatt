@@ -73,6 +73,10 @@ streamlit run app.py
 5. Click **🚀 Start Simulatie** and review the results overview, cost breakdown, and interactive charts.
 6. Optionally click **📄 Download volledig rapport (PDF)** at the top of the results for a PDF of the whole run.
 
+#### Market price cache
+
+Day-ahead prices are fetched from ENTSO-E once per market day and then cached (`price_cache.py`): in memory and in `.cache/prices/` (one CSV per day, gitignored). A later run over the same period makes no API call; an overlapping period only fetches the new days. Set `JORTAPP_PRICE_CACHE_DIR` to another folder, or to an empty value to keep the cache in memory only. On Streamlit Community Cloud the disk cache lasts until the app restarts.
+
 #### Failure alerts and the fix agent (optional)
 
 When an upload, the ENTSO-E price fetch or the SlimmeMeterPortal API fails, the app triages the failure (`error_reporting.py`):

@@ -8,3 +8,6 @@ agent.log
 GEMINI.md
 .streamlit/
 .env
+
+# Per-day ENTSO-E price cache (price_cache.py)
+.cache/

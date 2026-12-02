@@ -487,3 +487,18 @@ def test_prices_to_local_quarter_hours_empty():
     from data_loader import prices_to_local_quarter_hours
     empty = pd.DataFrame({"timestamp": pd.Series(dtype="datetime64[us]"), "day_ahead_price": pd.Series(dtype=float)})
     assert prices_to_local_quarter_hours(empty).empty
+
+def test_merge_data_aligns_timestamp_precision():
+    # Prices from ENTSO-E, the price cache or a file can have another datetime
+    # unit than the meter data; merge_asof needs them equal.
+    from data_loader import merge_data
+    meter = pd.DataFrame({
+        "timestamp": pd.date_range("2025-01-01", periods=4, freq="15min").as_unit("us"),
+        "verbruik": [0.1, 0.2, 0.3, 0.4], "teruglevering": [0.0] * 4,
+    })
+    prices = pd.DataFrame({
+        "timestamp": pd.date_range("2025-01-01", periods=4, freq="15min").as_unit("s"),
+        "day_ahead_price": [10.0, 20.0, 30.0, 40.0],
+    })
+    merged = merge_data(meter, prices)
+    assert merged["day_ahead_price"].tolist() == [10.0, 20.0, 30.0, 40.0]
