@@ -31,9 +31,14 @@ def _meter_df():
 
 
 def _fake_prices(api_key, start_date, end_date, country_code="NL"):
+    # Like the real ENTSO-E fetch: tz-naive *UTC* timestamps. app.py converts
+    # them to local time (prices_to_local_quarter_hours) before merging.
     rng = pd.date_range(start_date.floor("D"), end_date.ceil("D"), freq="15min")
     phase = np.linspace(0, 4 * np.pi, len(rng))
-    return pd.DataFrame({"timestamp": rng, "day_ahead_price": 80 + 50 * np.sin(phase)})  # EUR/MWh
+    utc = (rng.tz_localize("Europe/Amsterdam", ambiguous="NaT", nonexistent="NaT")
+              .tz_convert("UTC").tz_localize(None))
+    df = pd.DataFrame({"timestamp": utc, "day_ahead_price": 80 + 50 * np.sin(phase)})  # EUR/MWh
+    return df.dropna(subset=["timestamp"]).reset_index(drop=True)
 
 
 @pytest.fixture

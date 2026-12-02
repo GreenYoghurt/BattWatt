@@ -427,3 +427,63 @@ def test_auto_detect_failure(tmp_path):
     
     with pytest.raises(ValueError, match="Could not automatically detect"):
         SmartLoader.load(csv_path)
+
+
+# ── Aligning ENTSO-E prices with meter data ──────────────────────────────────
+
+def _utc_prices(local_start, periods, freq, values=None):
+    """Prices as fetch_entsoe_prices returns them: tz-naive UTC."""
+    local = pd.date_range(local_start, periods=periods, freq=freq, tz="Europe/Amsterdam")
+    vals = values if values is not None else [float(i) for i in range(periods)]
+    return pd.DataFrame({"timestamp": local.tz_convert("UTC").tz_localize(None), "day_ahead_price": vals})
+
+
+def test_prices_to_local_quarter_hours_summer_hourly():
+    from data_loader import prices_to_local_quarter_hours
+    out = prices_to_local_quarter_hours(_utc_prices("2025-07-10 00:00", 2, "h", [100.0, 200.0]))
+    # 2 hourly prices -> 8 local quarter-hours; UTC 22:00 is local 00:00 in summer.
+    assert out["timestamp"].tolist() == list(pd.date_range("2025-07-10 00:00", periods=8, freq="15min"))
+    assert out["day_ahead_price"].tolist() == [100.0] * 4 + [200.0] * 4
+
+
+def test_prices_to_local_quarter_hours_winter_offset_is_one_hour():
+    from data_loader import prices_to_local_quarter_hours
+    raw = _utc_prices("2025-01-15 00:00", 1, "h", [50.0])
+    assert raw["timestamp"].iloc[0] == pd.Timestamp("2025-01-14 23:00")  # UTC
+    out = prices_to_local_quarter_hours(raw)
+    assert out["timestamp"].iloc[0] == pd.Timestamp("2025-01-15 00:00")  # local
+
+
+def test_prices_to_local_quarter_hours_keeps_quarter_hourly_prices():
+    from data_loader import prices_to_local_quarter_hours
+    raw = _utc_prices("2025-11-03 10:00", 8, "15min")
+    out = prices_to_local_quarter_hours(raw)
+    assert len(out) == 8
+    assert out["timestamp"].tolist() == list(pd.date_range("2025-11-03 10:00", periods=8, freq="15min"))
+    assert out["day_ahead_price"].tolist() == raw["day_ahead_price"].tolist()
+
+
+def test_prices_to_local_quarter_hours_dst_days():
+    from data_loader import prices_to_local_quarter_hours
+    spring = prices_to_local_quarter_hours(_utc_prices("2025-03-30 00:00", 23, "h"))
+    assert len(spring) == 92 and not (spring["timestamp"].dt.hour == 2).any()  # 02:00-03:00 doesn't exist
+    autumn = prices_to_local_quarter_hours(_utc_prices("2025-10-26 00:00", 100, "15min"))
+    assert len(autumn) == 100 and (autumn["timestamp"].dt.hour == 2).sum() == 8  # repeated hour
+
+
+def test_merge_with_hourly_api_prices_keeps_every_quarter_hour():
+    # Regression: hourly UTC prices merged as-is dropped the :30 quarter-hours
+    # and shifted prices by 1-2 hours.
+    from data_loader import merge_data, prices_to_local_quarter_hours
+    meter = pd.DataFrame({"timestamp": pd.date_range("2025-07-10", periods=8, freq="15min"),
+                          "verbruik": 0.1, "teruglevering": 0.0})
+    prices = prices_to_local_quarter_hours(_utc_prices("2025-07-10 00:00", 2, "h", [100.0, 200.0]))
+    merged = merge_data(meter, prices)
+    assert len(merged) == 8
+    assert merged["day_ahead_price"].tolist() == [100.0] * 4 + [200.0] * 4
+
+
+def test_prices_to_local_quarter_hours_empty():
+    from data_loader import prices_to_local_quarter_hours
+    empty = pd.DataFrame({"timestamp": pd.Series(dtype="datetime64[us]"), "day_ahead_price": pd.Series(dtype=float)})
+    assert prices_to_local_quarter_hours(empty).empty

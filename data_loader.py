@@ -111,8 +111,47 @@ def fetch_entsoe_prices(api_key: str, start_date: pd.Timestamp, end_date: pd.Tim
     df = prices_series.reset_index()
     df.columns = ['timestamp', 'day_ahead_price']
     df['timestamp'] = df['timestamp'].dt.tz_convert(None)
-    
+
     return df
+
+
+PRICE_TZ = "Europe/Amsterdam"
+
+
+def prices_to_local_quarter_hours(price_df: pd.DataFrame) -> pd.DataFrame:
+    """Align ENTSO-E prices with meter data: local time, one row per quarter-hour.
+
+    `fetch_entsoe_prices` returns tz-naive **UTC** timestamps, at **hourly**
+    resolution before October 2025 and quarter-hourly after. Meter data is in
+    tz-naive **local** time (Europe/Amsterdam) per quarter-hour. Merging the two
+    as-is shifted every price by 1-2 hours, and with hourly prices dropped the
+    :30 quarter-hours and gave :45 the next hour's price (merge_data only
+    matches within 15 minutes). So:
+
+    - each hourly price is spread over its four quarter-hours (a 15-minute
+      price stays one row), and
+    - timestamps are converted from UTC to local time and made tz-naive.
+
+    On the autumn DST day the repeated local hour appears twice, like it does
+    in meter exports. Columns: `timestamp`, `day_ahead_price` (EUR/MWh).
+    """
+    if price_df.empty:
+        return price_df.copy()
+    df = price_df[["timestamp", "day_ahead_price"]].sort_values("timestamp").reset_index(drop=True)
+    quarter = pd.Timedelta(minutes=15)
+    step = df["timestamp"].diff().shift(-1)
+    step.iloc[-1] = step.iloc[-2] if len(df) > 1 else quarter
+    # Hourly rows (or the last row before a gap in hourly data) cover 4
+    # quarter-hours; quarter-hourly rows cover 1.
+    n = np.where(step >= pd.Timedelta(hours=1), 4, 1)
+    start = df["timestamp"].to_numpy().repeat(n)
+    offset = np.concatenate([np.arange(k) for k in n]) * quarter.to_timedelta64()
+    utc = pd.DatetimeIndex(start + offset).tz_localize("UTC")
+    return pd.DataFrame({
+        "timestamp": utc.tz_convert(PRICE_TZ).tz_localize(None),
+        "day_ahead_price": df["day_ahead_price"].to_numpy().repeat(n),
+    })
+
 
 def load_price_data(path: Union[str, Path, Any]) -> pd.DataFrame:
     """
