@@ -30,8 +30,9 @@ curtailed" is exactly the scenario it cannot see or simulate.
 
 ## Market & contract assumptions
 
-- **Dynamic contracts only, by default.** The web app always builds its `Provider` with
-  `net_metering=False` (`app.py`), modeling the post-salderingsregeling world. `Provider` and
+- **No salderingsregeling.** The web app supports dynamic and fixed contracts (and comparing
+  several side by side), but always builds its `Provider` with `net_metering=False` (`app.py`),
+  modeling the post-salderingsregeling world. `Provider` and
   `BillingEngine` do support the current net-metering regime (`net_metering=True`), but there is
   no UI control to switch to it — see
   [Cost calculation](cost-calculation.md#net-metering-vs-gross-accounting).
