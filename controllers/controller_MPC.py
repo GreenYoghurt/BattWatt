@@ -1,8 +1,19 @@
+import threading
+
 import pandas as pd
 import pyomo.environ as pyo
 from pyomo.opt import SolverFactory
 from .controller_PV import BaseController
 from energy_providers import get_energy_tax_excl_vat, VAT_RATE
+
+# One solve at a time per process. Pyomo's HiGHS interface redirects the
+# process-wide stdout/stderr file descriptors around every solve
+# (pyomo.common.tee.capture_output). Two solves overlapping in different
+# threads - e.g. two Streamlit sessions running MPC at once - cross those
+# pipes, and one thread then blocks forever closing a pipe while holding
+# Pyomo's global capture lock, which stalls every later solve in the process.
+# A solve takes milliseconds, so serialising them costs next to nothing.
+_SOLVE_LOCK = threading.Lock()
 
 class Controller_MPC(BaseController):
     """
@@ -50,7 +61,8 @@ class Controller_MPC(BaseController):
         model = self._build_model(horizon_df, duration_hours)
         solver = SolverFactory(self.solver_name)
         try:
-            results = solver.solve(model, load_solutions=True, tee=False)
+            with _SOLVE_LOCK:
+                results = solver.solve(model, load_solutions=True, tee=False)
         except Exception as e:
             print(f"MPC Solver failed at {datetime_index}: {e}. Falling back to default.")
             return production, consumption
