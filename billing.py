@@ -1,6 +1,17 @@
 from models import SimulationResult
 from energy_providers import Provider, VAT_RATE, DEFAULT_DSO, get_energy_tax_excl_vat, get_grid_operator_fee, get_tax_discount
 
+def _battery_flows(result: SimulationResult) -> dict:
+    """Battery flows for the energy-tax battery correction: only simulated
+    results carry them (the baseline has no battery)."""
+    if "battery_net_kwh" not in result.df.columns:
+        return {}
+    return {
+        "battery_net_kwh": result.df["battery_net_kwh"].tolist(),
+        "round_trip_efficiency": getattr(result, "round_trip_efficiency", 1.0),
+    }
+
+
 class BillingEngine:
     """
     Calculates costs and savings based on simulation results and provider configurations.
@@ -28,6 +39,7 @@ class BillingEngine:
             feed_in_kwh=result.df[prod_col].tolist(),
             datetime_index=result.df.index,
             prices_eur_per_kwh_excl_vat=result.df["day_ahead_price"].tolist(),
+            **_battery_flows(result),
         )
 
         total = (
@@ -70,6 +82,7 @@ class BillingEngine:
                 "leveranciersopslag_verkoop": flex["leveranciersopslag_verkoop"],
                 "teruglevering_opbrengst": flex["teruglevering_opbrengst"],
                 "energiebelasting_kwh": flex["energiebelasting_kwh"],
+                "energiebelasting_vrijgesteld_kwh": flex["energiebelasting_vrijgesteld_kwh"],
                 "tarief_energiebelasting_per_kwh": ep.get_energy_tax_excl_vat(year) * (1 + ep.VAT_RATE),
                 "tarief_leveranciersopslag_inkoop_per_kwh": self.provider.buying_fee,
                 "tarief_leveranciersopslag_verkoop_per_kwh": self.provider.selling_fee,
@@ -98,7 +111,8 @@ class BillingEngine:
             consumption_kwh=simulated_result.df["adjusted_consumption"].tolist(),
             feed_in_kwh=simulated_result.df["adjusted_production"].tolist(),
             datetime_index=simulated_result.df.index,
-            prices_eur_per_kwh_excl_vat=simulated_result.df["day_ahead_price"].tolist()
+            prices_eur_per_kwh_excl_vat=simulated_result.df["day_ahead_price"].tolist(),
+            **_battery_flows(simulated_result),
         )
 
         return cost_baseline - cost_simulated

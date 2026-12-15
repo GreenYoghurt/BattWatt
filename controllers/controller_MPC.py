@@ -13,7 +13,8 @@ class Controller_MPC(BaseController):
                  horizon_hours: float = 24.0, 
                  reoptimize_every_hours: float = 0.25,
                  degradation_cost: float = 0.001,
-                 solver_name: str = "appsi_highs"):
+                 solver_name: str = "appsi_highs",
+                 battery_tax_exemption: bool = None):
         self.Battery = Battery
         self.full_df = full_df
         self.provider = provider
@@ -22,6 +23,15 @@ class Controller_MPC(BaseController):
         self.degradation_cost = degradation_cost
         self.solver_name = solver_name
         self.energy_tax = get_energy_tax_excl_vat(2025)
+        # 2027 battery correction: grid power stored and fed back is not taxed.
+        # Defaults to the provider's setting; billing settles it with
+        # energy_providers.battery_grid_reexport_kwh. Not with net metering.
+        if battery_tax_exemption is None:
+            battery_tax_exemption = getattr(provider, 'battery_tax_exemption', False)
+        self.battery_tax_exemption = bool(battery_tax_exemption) and not getattr(provider, 'net_metering', False)
+        # Grid-charged energy still in the battery (kWh stored), carried from
+        # one solve to the next via the plan.
+        self._grid_stored_plan = {}
         
         # Plan caching for performance optimization
         self.plan_cache = {}
@@ -62,6 +72,8 @@ class Controller_MPC(BaseController):
                 'to_battery': pyo.value(model.to_battery[t]),
                 'from_battery': pyo.value(model.from_battery[t])
             }
+        if self.battery_tax_exemption:
+            self._grid_stored_plan = {t: pyo.value(model.grid_soc[t]) for t in model.T}
         self.last_optimization_time = datetime_index
 
         # 5. Return current decision
@@ -108,6 +120,9 @@ class Controller_MPC(BaseController):
             return m.soc[t] == m.soc[prev_t] + (m.to_battery[prev_t] * m.eta_charge) - (m.from_battery[prev_t] / m.eta_discharge)
         m.soc_update = pyo.Constraint(m.T, rule=soc_update_rule)
 
+        if self.battery_tax_exemption:
+            self._add_battery_tax_exemption(m)
+
         # Objective: Minimize cost (including VAT, Energy Tax, and Degradation)
         def obj_rule(m):
             total_cost = 0
@@ -125,8 +140,50 @@ class Controller_MPC(BaseController):
                 deg_cost = (m.to_battery[t] + m.from_battery[t]) * self.degradation_cost
                 
                 total_cost += grid_cost + deg_cost
+                if self.battery_tax_exemption:
+                    # No energy tax (and no VAT on it) on grid power that is
+                    # fed back from the battery: refund it in the objective.
+                    total_cost -= m.reexport[t] * self.energy_tax * (1 + VAT_RATE)
             return total_cost
         
         m.obj = pyo.Objective(rule=obj_rule, sense=pyo.minimize)
         
         return m
+
+    def _add_battery_tax_exemption(self, m):
+        """Tracks grid-charged energy in the battery and lets the battery's
+        exports of it earn back the energy tax; PV-charged energy earns
+        nothing. Billing mixes the two stocks proportionally
+        (energy_providers.battery_grid_reexport_kwh), which is bilinear and
+        can't be expressed in this LP. Here the optimiser may instead choose
+        which stock a discharge comes from, so it slightly overvalues the
+        correction when PV and grid energy share the battery; the bill always
+        uses the proportional rule. See docs/optimization-and-control.md."""
+        m.grid_to_battery = pyo.Var(m.T, within=pyo.NonNegativeReals)
+        m.reexport = pyo.Var(m.T, within=pyo.NonNegativeReals)
+        m.grid_soc = pyo.Var(m.T, within=pyo.NonNegativeReals)
+
+        first = m.T.first()
+        planned = self._grid_stored_plan.get(first, 0.0) or 0.0
+        initial_grid_soc = min(max(planned, 0.0), pyo.value(m.initial_soc))
+
+        m.g2b_import = pyo.Constraint(m.T, rule=lambda m, t: m.grid_to_battery[t] <= m.grid_import[t])
+        m.g2b_charge = pyo.Constraint(m.T, rule=lambda m, t: m.grid_to_battery[t] <= m.to_battery[t])
+        m.reexport_export = pyo.Constraint(m.T, rule=lambda m, t: m.reexport[t] <= m.grid_export[t])
+        m.reexport_discharge = pyo.Constraint(m.T, rule=lambda m, t: m.reexport[t] <= m.from_battery[t])
+        m.grid_soc_cap = pyo.Constraint(m.T, rule=lambda m, t: m.grid_soc[t] <= m.soc[t])
+
+        def grid_soc_rule(m, t):
+            if t == first:
+                return m.grid_soc[t] == initial_grid_soc
+            prev_t = m.T.prev(t)
+            # '<=': grid-charged energy may also leave the battery to the home
+            # (then it was consumed and stays taxed); grid_soc_cap enforces that.
+            return m.grid_soc[t] <= (m.grid_soc[prev_t] + m.grid_to_battery[prev_t] * m.eta_charge
+                                     - m.reexport[prev_t] / m.eta_discharge)
+        m.grid_soc_update = pyo.Constraint(m.T, rule=grid_soc_rule)
+
+        # Only grid-charged energy already in the battery can be fed back
+        # (also bounds the last step, whose successor is outside the horizon).
+        m.reexport_stock = pyo.Constraint(
+            m.T, rule=lambda m, t: m.reexport[t] / m.eta_discharge <= m.grid_soc[t])

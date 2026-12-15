@@ -1,3 +1,5 @@
+import math
+
 VAT_RATE = 0.21  # 21% btw
 
 def get_energy_tax_excl_vat(year: int=2025) -> float:
@@ -64,9 +66,56 @@ def get_tariff_period(dt) -> str:
     return "normaal"
 
 
+def battery_grid_reexport_kwh(consumption_kwh, feed_in_kwh, battery_net_kwh, round_trip_efficiency=1.0):
+    """kWh per interval that was drawn from the grid, stored in the battery and
+    fed back to the grid: the part that is exempt from energy tax from 2027
+    when the supplier applies the battery correction (Besluit belastingen op
+    milieugrondslag par. 4.11, Stcrt. 2026, 41157; see docs/cost-calculation.md).
+    Solar power that passes through the battery is never exempt (it was never
+    taxed on import) and never reduces the taxable import.
+
+    Like the supplier, who reads both the smart meter and the battery, it
+    works from per-interval flows: grid import (``consumption_kwh``), grid
+    export (``feed_in_kwh``) and the battery system's net draw from the
+    connection (``battery_net_kwh``: + charging, - discharging; recorded by
+    ``Simulator``).
+
+    Within an interval: own PV surplus goes into the battery before grid power
+    does (``grid_to_battery = min(import, charge)``), and battery output that is
+    exported counts as the battery's (``battery_to_grid = min(export, discharge)``).
+
+    Across intervals the battery's content is tracked as two stocks: energy
+    charged from the grid and energy charged from PV (after charge losses;
+    losses split evenly over charging and discharging, like ``Battery``).
+    They mix: every discharge, to the home or to the grid, takes from both in
+    proportion to their share at that moment. Only the grid share of what is
+    fed back to the grid is exempt; losses are never exempt.
+    """
+    leg = math.sqrt(round_trip_efficiency) if round_trip_efficiency > 0 else 1.0
+    stored = 0.0        # kWh in the battery (after charge losses)
+    grid_stored = 0.0   # part of `stored` that was charged from the grid
+    exempt = []
+    for imp, exp, net in zip(consumption_kwh, feed_in_kwh, battery_net_kwh):
+        charge = max(net, 0.0)
+        discharge = max(-net, 0.0)
+        reexport = 0.0
+        if charge > 0:
+            stored += charge * leg
+            grid_stored += min(imp, charge) * leg
+        elif discharge > 0 and stored > 0:
+            grid_share = min(1.0, grid_stored / stored)
+            reexport = min(exp, discharge) * grid_share
+            removed = min(discharge / leg, stored)
+            stored -= removed
+            grid_stored = max(0.0, grid_stored - removed * grid_share)
+        exempt.append(reexport)
+    return exempt
+
+
 class Provider:
     def __init__(self, name: str, subscription_cost: float, buying_fee: float, selling_fee: float, net_metering: bool, selling_fee_net_metering: bool,
-                 contract_type: str = "dynamic", normaal_tarief: float = None, dal_tarief: float = None, terugleververgoeding: float = None):
+                 contract_type: str = "dynamic", normaal_tarief: float = None, dal_tarief: float = None, terugleververgoeding: float = None,
+                 battery_tax_exemption: bool = False):
         self.name = name
         self.subscription_cost = subscription_cost  # yearly fixed cost in euros
         self.buying_fee = buying_fee          # cost per kWh bought for the client in euros
@@ -83,6 +132,11 @@ class Provider:
         self.normaal_tarief = normaal_tarief              # €/kWh incl. BTW and energiebelasting
         self.dal_tarief = dal_tarief                      # €/kWh incl. BTW and energiebelasting
         self.terugleververgoeding = terugleververgoeding  # €/kWh incl. BTW, paid for every kWh fed in
+        # From 2027 a supplier MAY leave grid power that was stored in a home
+        # battery and fed back out of the energy tax (no double taxation).
+        # Optional per supplier, so off by default. Only affects dynamic
+        # contracts without net metering; see battery_grid_reexport_kwh().
+        self.battery_tax_exemption = battery_tax_exemption
 
 
     def get_fixed_costs(self, year: int=2025, time_interfal = 'yearly') -> float:
@@ -111,9 +165,19 @@ class Provider:
         return total_fixed_cost
 
 
-    def calculate_flexible_costs_breakdown(self, consumption_kwh, feed_in_kwh, prices_eur_per_kwh_excl_vat) -> dict:
+    def battery_exempt_kwh(self, consumption_kwh, feed_in_kwh, battery_net_kwh=None, round_trip_efficiency=1.0) -> float:
+        """kWh exempt from energy tax under the battery correction (0 when it
+        doesn't apply: option off, net metering, or no battery flows given)."""
+        if not self.battery_tax_exemption or self.net_metering or battery_net_kwh is None:
+            return 0.0
+        return float(sum(battery_grid_reexport_kwh(
+            consumption_kwh, feed_in_kwh, battery_net_kwh, round_trip_efficiency)))
+
+    def calculate_flexible_costs_breakdown(self, consumption_kwh, feed_in_kwh, prices_eur_per_kwh_excl_vat,
+                                           battery_net_kwh=None, round_trip_efficiency=1.0) -> dict:
         total_consumption = float(sum(consumption_kwh))
         total_feed_in = float(sum(feed_in_kwh))
+        exempt_kwh = self.battery_exempt_kwh(consumption_kwh, feed_in_kwh, battery_net_kwh, round_trip_efficiency)
 
         if self.net_metering:
             marktprijs_inkoop = (1 + VAT_RATE) * sum(
@@ -126,8 +190,10 @@ class Provider:
             marktprijs_inkoop = (1 + VAT_RATE) * sum(
                 c * p for c, p in zip(consumption_kwh, prices_eur_per_kwh_excl_vat)
             )
-            energiebelasting = (1 + VAT_RATE) * total_consumption * get_energy_tax_excl_vat()
-            energiebelasting_kwh = total_consumption
+            # Gross import per interval, minus grid power that only passed
+            # through the battery back to the grid (0 unless the option is on).
+            energiebelasting_kwh = total_consumption - exempt_kwh if exempt_kwh else total_consumption
+            energiebelasting = (1 + VAT_RATE) * energiebelasting_kwh * get_energy_tax_excl_vat()
 
         leveranciersopslag_inkoop = total_consumption * self.buying_fee
         leveranciersopslag_verkoop = total_feed_in * self.selling_fee
@@ -154,6 +220,7 @@ class Provider:
             "total_consumption_kwh": total_consumption,
             "total_feed_in_kwh": total_feed_in,
             "energiebelasting_kwh": energiebelasting_kwh,
+            "energiebelasting_vrijgesteld_kwh": exempt_kwh,
         }
 
     def calculate_flexible_costs(self, consumption_kwh, feed_in_kwh, prices_eur_per_kwh_excl_vat) -> float:
@@ -196,13 +263,19 @@ class Provider:
             "dal_kwh": dal_kwh,
         }
 
-    def calculate_costs_breakdown(self, consumption_kwh, feed_in_kwh, datetime_index, prices_eur_per_kwh_excl_vat=None) -> dict:
+    def calculate_costs_breakdown(self, consumption_kwh, feed_in_kwh, datetime_index, prices_eur_per_kwh_excl_vat=None,
+                                  battery_net_kwh=None, round_trip_efficiency=1.0) -> dict:
+        # Fixed contracts: the energy tax is baked into the all-in tariffs, so
+        # the battery correction is not modelled for them (see the docs).
         if self.contract_type == "fixed":
             return self.calculate_fixed_costs_breakdown(consumption_kwh, feed_in_kwh, datetime_index)
-        return self.calculate_flexible_costs_breakdown(consumption_kwh, feed_in_kwh, prices_eur_per_kwh_excl_vat)
+        return self.calculate_flexible_costs_breakdown(consumption_kwh, feed_in_kwh, prices_eur_per_kwh_excl_vat,
+                                                       battery_net_kwh, round_trip_efficiency)
 
-    def calculate_costs_total(self, consumption_kwh, feed_in_kwh, datetime_index, prices_eur_per_kwh_excl_vat=None) -> float:
-        return self.calculate_costs_breakdown(consumption_kwh, feed_in_kwh, datetime_index, prices_eur_per_kwh_excl_vat)["total_flexible"]
+    def calculate_costs_total(self, consumption_kwh, feed_in_kwh, datetime_index, prices_eur_per_kwh_excl_vat=None,
+                              battery_net_kwh=None, round_trip_efficiency=1.0) -> float:
+        return self.calculate_costs_breakdown(consumption_kwh, feed_in_kwh, datetime_index, prices_eur_per_kwh_excl_vat,
+                                              battery_net_kwh, round_trip_efficiency)["total_flexible"]
 
     def calculate_dynamic_bill(self, consumption_kwh, feed_in_kwh, prices_eur_per_kwh_excl_vat, dso: str = DEFAULT_DSO) -> float:
         netbeheerskosten = get_grid_operator_fee(dso)

@@ -99,6 +99,67 @@ the net-metering scenario. `Provider` also accepts a `selling_fee_net_metering` 
 not read anywhere in the cost formulas yet — it's reserved for a possible future
 net-metering-specific selling-fee rule.
 
+### No double energy tax on battery power (from 2027, optional)
+
+When the salderingsregeling ends on 1 January 2027, a home battery that charges from the grid and
+later feeds that energy back would pay energy tax on the import while the energy is never used in
+the home. A beleidsbesluit of 7 December 2026 (Stcrt. 2026, 41157, adding §4.11 to the Besluit
+belastingen op milieugrondslag, in force 1 January 2027) lets the energy supplier leave that energy
+out of the tax base. Sources:
+[news item](https://www.rijksoverheid.nl/actueel/nieuws/2026/12/07/dubbele-belasting-thuisbatterijen-te-voorkomen-vanaf-2027),
+[Kamerbrief](https://open.overheid.nl/documenten/1370e6d1-ac14-4d65-a67c-0d9d442c7270/file),
+[besluit](https://zoek.officielebekendmakingen.nl/stcrt-2026-41157.html). What the rule says:
+
+- Only electricity **taken from the grid, stored in the home battery and fed back to the grid** via
+  the same connection is exempt. Grid power that is stored and later used in the home stays taxed.
+  Solar power that passes through the battery is not exempt from anything: it was never taxed on
+  import, so it must not reduce the taxable import either.
+- How it works in practice: the supplier (who pays the tax) reads **both the smart meter and the
+  battery**, works out from those readings which energy went from the grid into the battery and back
+  to the grid, and simply doesn't charge energy tax on that. There is no refund procedure and the
+  grid operator plays no part.
+- Conditions: a smart meter, adequate measurement of what goes into and out of the battery, settled
+  per interval of at most a quarter-hour, and anomaly/fraud detection by the supplier.
+- It is **optional for suppliers** and there is no prescribed method; some may apply it from
+  1 January 2027, others later.
+
+In the code this is `Provider.battery_tax_exemption` (default `False`). When it is on, the contract
+is dynamic and `net_metering=False`, `calculate_flexible_costs_breakdown()` taxes
+
+```
+energiebelasting_kwh = total_consumption − exempt_kwh
+energiebelasting     = (1 + 21% VAT) * energiebelasting_kwh * energy_tax
+```
+
+where `exempt_kwh` comes from `energy_providers.battery_grid_reexport_kwh()`. Like the supplier, it
+works from the meter and battery flows per quarter-hour: `Simulator.run()` records `battery_net_kwh`
+(what the battery system took from (+) or gave to (−) the connection) and
+`SimulationResult.round_trip_efficiency`, and `BillingEngine` passes both on. The baseline has no
+battery, so it is never affected. The breakdown reports the exempt volume as
+`energiebelasting_vrijgesteld_kwh`; in the Kostenopbouw the energiebelasting row simply shows fewer
+kWh.
+
+The rule gives no formula, so this is how the app follows the energy:
+
+- **Within a quarter-hour:** own PV surplus goes into the battery before grid power does
+  (`grid_to_battery = min(import, battery charge)`), and battery output that is exported counts as
+  the battery's export (`battery_to_grid = min(export, battery discharge)`).
+- **Across quarter-hours:** the battery's content is kept as two stocks, energy charged from the grid
+  and energy charged from PV (losses split evenly over charging and discharging, like `Battery`).
+  They mix: every discharge, to the home or to the grid, takes from both **in proportion to their
+  share** at that moment. Only the grid share of what is fed back is exempt. Example: 2 kWh from the
+  grid plus 2 kWh from PV in the battery, then 2 kWh fed back → 1 kWh exempt.
+- **Losses stay taxed:** only energy that actually reaches the grid is exempt.
+- **Not for fixed contracts:** their tariffs have the tax baked in, so the option has no effect
+  there; nor with `net_metering=True`, where saldering already avoids the double tax.
+- The 2025 energy tax rate is still used (the 2027 rate isn't in the app), and the small standby
+  draw of an empty battery is treated like charging from the grid.
+
+In the app the option is a checkbox under "🎛️ Aansturing" that only appears with "Kosten Optimaal
+(MPC)" (off by default; PV Prioriteit never feeds battery energy to the grid, so it can't gain). It
+is set on every provider in the comparison. The MPC also takes it into account, see
+[Optimization & control](optimization-and-control.md#no-double-energy-tax-on-battery-power-optional).
+
 ## Vast contract (fixed contract)
 
 `Provider.contract_type` can be `"dynamic"` (everything above) or `"fixed"`. Under a fixed
