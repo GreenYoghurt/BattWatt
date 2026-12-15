@@ -42,7 +42,7 @@ DataLoader → merge_data() → Simulator(Battery, Controller) → SimulationRes
 **`controllers/` — strategy layer.** All controllers inherit from `BaseController` (defined in `controllers/controller_PV.py`) and implement a single `step(production, consumption, datetime_index, duration_hours)` returning `(to_battery, from_battery)` as intention signals — the `Simulator` applies the battery physics afterwards.
 - `Controller_PV`: maximizes PV self-consumption
 - `Controller_price`: rule-based using daily 20th/80th price quantiles
-- `Controller_MPC`: Pyomo + HiGHS (`appsi_highs`, via the `highspy` package — no separate solver install needed) optimization over a configurable look-ahead horizon with plan caching
+- `Controller_MPC`: Pyomo + HiGHS (`appsi_highs`, via the `highspy` package — no separate solver install needed) optimization over a configurable look-ahead horizon with plan caching. Solves are serialised by a process-wide lock (`_SOLVE_LOCK`): Pyomo redirects the process's stdout/stderr around each solve, and overlapping solves from two Streamlit sessions deadlocked the server (`tests/test_mpc_concurrency.py`)
 
 `app.py`'s strategy selector exposes `Controller_PV`, `Controller_MPC` and "Handelen"; `Controller_price` is currently only wired up in `example.py` and the test suite. "Handelen" is not a controller: `trading_estimate.py` applies a published-figures range (€ per kWh capacity per year) of what trading services such as Zonneplan, Frank and Tibber yield. Nothing is simulated, so the result is stored as a separate `trading_result` (with `estimates`) and rendered and reported on its own.
 
