@@ -8,6 +8,7 @@ from slimmemeterportal_client import SlimmeMeterPortalClient, SlimmeMeterPortalE
 from energy_providers import Provider, get_energy_tax_incl_vat, tariff_incl_energy_tax
 from battery import get_battery, Battery
 from controllers import Controller_PV, Controller_MPC
+import trading_estimate
 from simulator import Simulator
 from billing import BillingEngine, compare_providers, fixed_costs_from_breakdown
 from models import SimulationResult
@@ -26,6 +27,10 @@ from results_tables import (
     all_option_costs as _all_option_costs,
     provider_breakdown_dataframe as _provider_breakdown_dataframe,
     battery_tax_exemption_note as _battery_tax_exemption_note,
+    trading_dataframe as _trading_dataframe,
+    trading_provider_dataframe as _trading_provider_dataframe,
+    trading_display_baseline as _trading_display_baseline,
+    published_figures_dataframe as _published_figures_dataframe,
     NO_BATTERY_MODE,
 )
 # Failure reporting is optional: if the module is broken or a dependency is
@@ -594,6 +599,92 @@ def _render_sweep_results(sweep_data):
                     r['breakdown_simulated'], include_fixed=include_fixed_sweep,
                     cost_display=r[cost_key]
                 )
+
+
+# ── 'Handelen' (trading estimate) renderer ───────────────────────────────────
+
+def _build_trading_size_chart(data):
+    """Size sweep: estimated yearly benefit vs battery size, band = low–high."""
+    items = data['estimates']
+    sizes = [i['estimate']['capacity_kwh'] for i in items]
+    low = [i['estimate']['low_year'] for i in items]
+    high = [i['estimate']['high_year'] for i in items]
+    mid = [i['estimate']['central_year'] for i in items]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=sizes + sizes[::-1], y=high + low[::-1], fill="toself", mode="lines",
+                             fillcolor="rgba(235,104,52,0.18)", line=dict(width=0),
+                             hoverinfo="skip", name="laag–hoog"))
+    fig.add_trace(go.Scatter(x=sizes, y=mid, mode="lines+markers", name="midden",
+                             line=dict(color=_SWEEP_SAVINGS_COLOR)))
+    fig.update_layout(title="Geschatte handelsopbrengst per jaar", xaxis_title="Batterijcapaciteit (kWh)",
+                      yaxis_title="€ per jaar")
+    return _style_figure(fig, height=380)
+
+
+def _render_trading_results(data):
+    """Results of the 'Handelen' strategy: the cost of the current situation
+    (billed as always) minus a published-figures estimate of what a trading
+    service yields. Clearly labelled as an estimate, not a simulation."""
+    is_sweep = data['battery_mode'] == "Batterijgrootte vergelijking"
+    st.header("Resultaten Overzicht: Handelen (schatting)")
+    if data.get('provider_comparison'):
+        st.caption(f"📄 Overzicht hieronder: **{data['provider_name']}** (Leverancier 1). "
+                   "Zie 'Vergelijking energieleveranciers' voor de andere contracten.")
+    else:
+        st.caption(f"📄 Energieleverancier: **{data['provider_name']}**")
+    st.warning("**Schatting, geen simulatie.** Het voordeel van de batterij is afgeleid van opbrengsten die "
+               "handelsdiensten en testers publiceren, niet berekend met jouw verbruik en zonnestroom. "
+               "Zie de uitleg hieronder.", icon="📊")
+    include_fixed = st.checkbox(
+        "Vaste kosten meenemen", value=True, key="trading_include_fixed",
+        help="Vaste kosten omvatten abonnementskosten, netbeheerskosten en belastingvermindering. Zet uit om alleen het variabele deel te vergelijken."
+    )
+    _download_report(data, include_fixed, key="trading_report_pdf")
+
+    baseline = _trading_display_baseline(data, include_fixed)
+    items = data['estimates']
+    # Metrics per battery in manual mode; the size sweep has a chart and table instead.
+    shown = [] if is_sweep else items[:4]
+    cols = st.columns(1 + len(shown))
+    cols[0].metric("Baseline (Geen Batterij)", f"€{baseline:.2f}")
+    for col, item in zip(cols[1:], shown):
+        est = item['estimate']
+        col.metric(item['label'], f"€{baseline - est['central']:.2f}",
+                   delta=f"€{est['low']:.0f}–€{est['high']:.0f} voordeel",
+                   help=(f"Met de middelste schatting (€{trading_estimate.CENTRAL_EUR_PER_KWH_YEAR:.0f} per kWh per jaar). "
+                         f"Per jaar: €{est['low_year']:.0f} (laag) – €{est['central_year']:.0f} (midden) – "
+                         f"€{est['high_year']:.0f} (hoog)."))
+    days = data.get('period_days') or 0
+    st.caption(f"Voordeel omgerekend naar de periode van je meetdata ({days:.0f} dagen, "
+               f"{days / trading_estimate.DAYS_PER_YEAR:.0%} van een jaar). ⚠️ Gebruik deze resultaten enkel ter oriëntatie.")
+
+    table = _trading_dataframe(data, include_fixed)
+    if is_sweep:
+        st.plotly_chart(_build_trading_size_chart(data), use_container_width=True, config=PLOT_CONFIG)
+        st.caption("In de batterijgrootte vergelijking schatten we per grootte (5–20 kWh, standaard Bliq-vermogens). "
+                   "Het rendement varieert hier niet: de gepubliceerde cijfers maken geen onderscheid naar rendement.")
+    st.dataframe(table, use_container_width=True, hide_index=True)
+    _download_csv(table, "⬇️ Download tabel (CSV)", "JortApp_handelen_schatting.csv", key="trading_csv")
+
+    with st.expander("Hoe werkt handelen, en waar komt deze schatting vandaan?", expanded=True):
+        st.markdown(trading_estimate.HOW_IT_WORKS)
+        st.markdown(trading_estimate.METHOD)
+        st.markdown(trading_estimate.DIFFERENCES)
+        st.markdown(trading_estimate.UNCERTAINTY)
+        st.markdown("**Gebruikte bronnen** (omgerekend naar € per kWh capaciteit per jaar):")
+        st.dataframe(_published_figures_dataframe(), use_container_width=True, hide_index=True,
+                     column_config={"Link": st.column_config.LinkColumn("Link")})
+
+    with st.expander("Kostenopbouw zonder batterij", expanded=False):
+        _render_single_kostenopbouw(data['breakdown_baseline'], include_fixed, baseline)
+
+    if data.get('provider_comparison'):
+        st.divider()
+        st.subheader("Vergelijking energieleveranciers")
+        st.caption("Kosten zonder batterij per contract, en met elke batterij bij de middelste schatting. De "
+                   "geschatte handelsopbrengst is voor elk contract gelijk; let op dat handelsdiensten meestal "
+                   "een dynamisch contract van de eigen leverancier vereisen.")
+        st.dataframe(_trading_provider_dataframe(data, include_fixed), use_container_width=True, hide_index=True)
 
 
 # ── Provider comparison renderer ──────────────────────────────────────────────
@@ -1338,6 +1429,7 @@ if len(providers) > 1:
         )
 
 # 4. Strategy (only relevant when a battery is simulated)
+TRADING_LABEL = "Handelen (schatting)"
 strategy_map = {}
 selected_strategy = None
 if not no_battery:
@@ -1347,13 +1439,18 @@ if not no_battery:
         strategy_map = {
             "PV Prioriteit (Zelfconsumptie)": "PV"
         }
-        strategy_help = "**PV Prioriteit:** laadt de batterij direct op met zonnestroom en ontlaadt bij verbruik. Eenvoudig en snel.\n\nBij een vast contract is 'Kosten Optimaal (MPC)' niet beschikbaar: die strategie optimaliseert op de dynamische day-ahead prijs, terwijl je bij een vast contract een vlak normaal-/daltarief betaalt."
+        strategy_help = "**PV Prioriteit:** laadt de batterij direct op met zonnestroom en ontlaadt bij verbruik. Eenvoudig en snel.\n\nBij een vast contract zijn 'Kosten Optimaal (MPC)' en 'Handelen' niet beschikbaar: handelsdiensten vereisen een dynamisch contract, en MPC optimaliseert op de dynamische day-ahead prijs, terwijl je bij een vast contract een vlak normaal-/daltarief betaalt."
     else:
         strategy_map = {
             "PV Prioriteit (Zelfconsumptie)": "PV",
-            "Kosten Optimaal (MPC)": "MPC"
+            "Kosten Optimaal (MPC)": "MPC",
+            TRADING_LABEL: "Trade",
         }
-        strategy_help = "**PV Prioriteit:** laadt de batterij direct op met zonnestroom en ontlaadt bij verbruik. Eenvoudig en snel.\n\n**Kosten Optimaal (MPC):** optimaliseert laden/ontladen op basis van de verwachte marktprijzen over de komende 24 uur. Geeft doorgaans een hogere besparing, maar vereist een goede prijsvoorspelling."
+        strategy_help = ("**PV Prioriteit:** laadt de batterij direct op met zonnestroom en ontlaadt bij verbruik. Eenvoudig en snel.\n\n"
+                         "**Kosten Optimaal (MPC):** optimaliseert laden/ontladen op basis van de verwachte marktprijzen over de komende 24 uur. Geeft doorgaans een hogere besparing, maar vereist een goede prijsvoorspelling.\n\n"
+                         "**Handelen:** je laat de batterij handelen door een dienst als Zonneplan, Frank Energie of Tibber, die op meerdere "
+                         "energiemarkten tegelijk handelt. Dit is **geen simulatie** maar een schatting op basis van de opbrengsten die "
+                         "deze diensten en onafhankelijke testers publiceren (euro per kWh batterijcapaciteit per jaar).")
     if len(providers) > 1:
         strategy_help += (f"\n\nBij meerdere leveranciers bepaalt **Leverancier 1 ({provider.name})** de aansturing: "
                           "de batterij wordt één keer gesimuleerd en elke leverancier rekent met dezelfde energiestromen. "
@@ -1684,10 +1781,54 @@ def _run_baseline_only(meter_df, acknowledged_checks=()):
         st.session_state.pop('sweep_result', None)
 
 
+def _run_trading_estimate(meter_df, acknowledged_checks=()):
+    """'Handelen' strategy: bill the current situation like every run, then
+    apply the published-figures trading estimate (trading_estimate.py) to each
+    battery. No battery simulation. In the size sweep the estimate is made per
+    size only: published figures don't vary with efficiency."""
+    with st.status("Data verwerken en handelsopbrengst schatten...", expanded=True) as status:
+        merged_df, baseline_result, billing, cost_baseline, breakdown_baseline = _prepare_simulation_data(meter_df)
+        days = trading_estimate.period_days(merged_df.index)
+        if battery_mode == "Batterijgrootte vergelijking":
+            options = [(f"{size} kWh", get_battery(SWEEP_SIZE_PRESETS[size])) for size in SWEEP_SIZES_KWH]
+        else:
+            options = [(st.session_state.get(f"bat_label_{bid}", f"Batterij {i + 1}"), _battery_from_id(bid))
+                       for i, bid in enumerate(st.session_state.battery_ids)]
+        estimates = [{'label': label, 'battery': battery,
+                      'estimate': trading_estimate.estimate_trading(battery, days).as_dict()}
+                     for label, battery in options]
+
+        provider_comparison = None
+        if len(providers) > 1:
+            st.write(f"Kosten berekenen voor {len(providers)} leveranciers...")
+            provider_comparison = compare_providers(providers, baseline_result, [])
+
+        status.update(label="Schatting Voltooid!", state="complete", expanded=False)
+        st.session_state['trading_result'] = {
+            'cost_baseline': cost_baseline,
+            'breakdown_baseline': breakdown_baseline,
+            'estimates': estimates,
+            'battery_mode': battery_mode,
+            'period_days': days,
+            'strategy': "Trade",
+            'provider_name': provider.name,
+            'provider_comparison': provider_comparison,
+            'report_context': _report_context(merged_df, acknowledged_checks),
+        }
+
+
+_RESULT_KEYS = ('simulation_result', 'sweep_result', 'trading_result')
+
+
 def _run_selected_simulation(meter_df, acknowledged_checks=()):
-    """Dispatch to the manual, sweep or no-battery runner based on the current battery_mode.
+    """Dispatch to the manual, sweep, no-battery or trading-estimate runner based
+    on the current battery_mode and strategy.
     acknowledged_checks: failed data checks the user chose to run anyway (for the report)."""
-    if no_battery:
+    for key in _RESULT_KEYS:
+        st.session_state.pop(key, None)
+    if not no_battery and strategy_map.get(selected_strategy) == "Trade":
+        _run_trading_estimate(meter_df, acknowledged_checks)
+    elif no_battery:
         _run_baseline_only(meter_df, acknowledged_checks)
     elif battery_mode == "Batterijgrootte vergelijking":
         _run_sweep_simulation(meter_df, acknowledged_checks)
@@ -1718,8 +1859,8 @@ if st.sidebar.button(_start_label, use_container_width=True, type="primary", dis
             'meter_df': meter_df,
             'failed_checks': failed_checks,
         }
-        st.session_state.pop('simulation_result', None)
-        st.session_state.pop('sweep_result', None)
+        for key in _RESULT_KEYS:
+            st.session_state.pop(key, None)
     else:
         st.session_state.pop('pending_simulation', None)
         _run_selected_simulation(meter_df)
@@ -1756,6 +1897,9 @@ if 'pending_simulation' in st.session_state:
         del st.session_state['pending_simulation']
         _run_selected_simulation(meter_df, acknowledged)
         st.rerun()
+
+elif 'trading_result' in st.session_state:
+    _render_trading_results(st.session_state['trading_result'])
 
 elif 'sweep_result' in st.session_state:
     _render_sweep_results(st.session_state['sweep_result'])
@@ -1922,6 +2066,9 @@ zon je opwekt) en de actuele stroomprijzen.
    - **Kosten Optimaal** (alleen bij een dynamisch contract): de batterij kijkt vooruit naar de
      verwachte stroomprijzen en laadt automatisch op de goedkoopste momenten, om zo veel
      mogelijk geld te besparen.
+   - **Handelen** (alleen bij een dynamisch contract): je laat de batterij handelen door een
+     dienst als Zonneplan, Frank Energie of Tibber. Dit is een schatting op basis van de
+     opbrengsten die zulke diensten publiceren, geen simulatie.
 5. **Klik op simuleren** — je ziet meteen hoeveel je zou besparen, met een duidelijke
    uitleg van de kosten en grafieken van je verbruik.
 

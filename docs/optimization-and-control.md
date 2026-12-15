@@ -161,3 +161,63 @@ This is why the app shows a **"Realistische Besparing (80%)"** figure alongside 
 savings estimate: a flat 20% derating applied in `app.py`, not derived from any forecast-error
 model — just a rule-of-thumb caution that a real deployed controller would capture less than the
 theoretical optimum. See [Assumptions & limitations](assumptions-and-limitations.md).
+
+## Handelen: an estimate from published figures (`trading_estimate.py`)
+
+Exposed in the web app as "Handelen (schatting)", only with a dynamic
+contract (trading services require one). **It is not a controller and nothing is simulated.**
+Trading services such as Zonneplan, Frank Energie and Tibber steer the battery across several
+markets at once (day-ahead, intraday, and TenneT's balancing markets: imbalance, aFRR, FCR), may add
+grid-congestion payments, and settle the proceeds on the energy bill, usually keeping part as a fee.
+The app has no imbalance or reserve prices and no view of their algorithms or fees, so it can't
+simulate this. Instead it applies what these services and independent testers publish:
+
+| Source | Published | € per kWh capacity per year | Kind |
+|---|---|---|---|
+| [Zonneplan](https://www.zonneplan.nl/thuisbatterij/opbrengst) | avg. €300 / €475 / €606 over 6 months for 10 / 15 / 20 kWh (page May 2026) | 60–63 | provider average |
+| [Frank Energie](https://www.frankenergie.nl/nl/thuisbatterij/vergelijken) | 2025 results per battery model; [€1,298/yr estimate for 20 kWh](https://www.frankenergie.nl/nl/slimme-diensten/slim-handelen) | 22–53 (results), 65 (estimate) | provider average / claim |
+| [Tibber](https://solarmagazine.nl/nieuws-zonne-energie/i44608/) | ~€1,020 price optimisation + ~€550 Grid Rewards per year, 15–20 kWh (Aug 2026) | 79–105 | claim |
+| [Eneco + Sessy trial](https://solarmagazine.nl/nieuws-zonne-energie/i43577/) | avg. €195/yr paid out, ~100 homes, 5 kWh | 39 | measured |
+| [Vereniging Eigen Huis test](https://radar.avrotros.nl/artikel/hoeveel-levert-een-thuisbatterij-nu-echt-op-62333) | up to €900/yr with 20 kWh (Feb 2026) | ≤45 | measured (best case) |
+
+Frank's results are given "per kW"; they were read as per kW of inverter power (dividing by kWh
+contradicts Frank's own yearly estimate). Fees and revenue shares are not published (Frank's
+2024–2025 payouts are after its service fee; Tibber says profits are shared).
+
+From these, `estimate_trading(battery, period_days)` uses a **range of €25 (low), €50 (central) and
+€75 (high) per kWh capacity per year** (2025–2026 conditions, incl. VAT):
+
+- central: where the measured averages of Zonneplan and Frank cluster;
+- high: good years and high-power batteries (Tibber's claim is not used as the central value);
+- low: power-limited batteries and partial control.
+
+```
+power_factor = min(1, (min(max_charge_kw, max_discharge_kw) / capacity_kwh) / 0.25)
+benefit_year = capacity_kwh * power_factor * {25, 50, 75}
+benefit      = benefit_year * period_days / 365      # the data period, like the bill's flexible costs
+cost_with_battery = cost_without_battery − benefit
+```
+
+The power factor reflects that published results come from batteries of about 0.25–0.5 kW per kWh;
+a slower battery trades less per kWh. Efficiency and standby draw are ignored, since the published
+figures don't break results down by them. The benefit is **not added to** a PV Prioriteit
+simulation: the published figures usually already include some own-use of solar power, so that
+would count it twice.
+
+**How it differs from the other strategies.** PV Prioriteit and MPC are simulations with the user's
+own consumption, PV and quarter-hourly day-ahead prices. MPC trades with the grid, but only on the
+day-ahead market and with perfect foresight. Handelen uses the meter data only for the bill without a
+battery; the battery's benefit comes from published figures and does not depend on the user's
+consumption or solar panels.
+
+**In the app.**
+
+- **Handmatige batterijen:** one estimate per configured battery.
+- **Batterijgrootte vergelijking:** one estimate per sweep size (5, 10, 15 and 20 kWh with the standard
+  Bliq power ratings) and a chart of the range against size. Efficiency is not varied, because
+  the figures don't depend on it, so the 12-combination grid would only repeat itself.
+- **Several providers:** each contract's cost without a battery minus the same estimate.
+- **The results page:** an explanation in Dutch (how trading works, the method, the
+  differences, the uncertainty and the source table), the CSV download and the PDF report
+  (`report.py`) all mark it as an estimate, not a simulation.
+- The "geen dubbele energiebelasting" option is MPC-only and is not offered here.

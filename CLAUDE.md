@@ -44,7 +44,7 @@ DataLoader → merge_data() → Simulator(Battery, Controller) → SimulationRes
 - `Controller_price`: rule-based using daily 20th/80th price quantiles
 - `Controller_MPC`: Pyomo + HiGHS (`appsi_highs`, via the `highspy` package — no separate solver install needed) optimization over a configurable look-ahead horizon with plan caching
 
-`app.py`'s strategy selector only exposes `Controller_PV` and `Controller_MPC`; `Controller_price` is currently only wired up in `example.py` and the test suite.
+`app.py`'s strategy selector exposes `Controller_PV`, `Controller_MPC` and "Handelen"; `Controller_price` is currently only wired up in `example.py` and the test suite. "Handelen" is not a controller: `trading_estimate.py` applies a published-figures range (€ per kWh capacity per year) of what trading services such as Zonneplan, Frank and Tibber yield. Nothing is simulated, so the result is stored as a separate `trading_result` (with `estimates`) and rendered and reported on its own.
 
 **`energy_providers.py` — Dutch market financials.** `Provider.calculate_flexible_costs()` handles two tax accounting regimes:
 - `net_metering=True`: energy tax is applied to **net annual consumption** (import − export)

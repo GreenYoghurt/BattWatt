@@ -28,8 +28,10 @@ from results_tables import (
     NO_BATTERY_MODE, SWEEP_SIZES_KWH, all_option_costs, breakdown_dataframe, cheapest_option,
     contract_label, provider_breakdown_dataframe, provider_comparison_dataframe, provider_cost,
     sweep_breakdown_options, sweep_provider_dataframe, sweep_summary_dataframe, unique_labels,
-    battery_tax_exemption_note,
+    battery_tax_exemption_note, published_figures_dataframe, trading_dataframe,
+    trading_display_baseline, trading_provider_dataframe,
 )
+import trading_estimate
 
 # File name of the "Download volledig rapport (PDF)" download (issue #48).
 REPORT_FILENAME = "JortApp_report.pdf"
@@ -41,6 +43,7 @@ STRATEGY_LABELS = {
     "PV": "PV Prioriteit (Zelfconsumptie)",
     "MPC": "Kosten Optimaal (MPC)",
     "Price": "Prijsgestuurd (regelgebaseerd)",
+    "Trade": "Handelen (schatting o.b.v. gepubliceerde cijfers)",
 }
 
 DISCLAIMER = (
@@ -427,6 +430,9 @@ def _settings_section(pdf, data, context, include_fixed, battery_mode):
 
     if battery_mode == NO_BATTERY_MODE:
         pass  # nothing simulated, so no battery table
+    elif 'estimates' in data:
+        pdf.h3("Batterijen")
+        pdf.data_table(_battery_rows([(i['label'], i['battery']) for i in data['estimates']]))
     elif 'rows' in data:
         pdf.h3("Batterijen")
         sizes = sorted({r['size_kwh'] for r in data['rows']})
@@ -638,6 +644,54 @@ def _sweep_sections(pdf, data, include_fixed):
                           breakdown_note="Zonder batterij en per batterijgrootte bij 90% rendement.")
 
 
+def _md_plain(text):
+    """Strip the Markdown emphasis the shared Dutch texts use on the page."""
+    return text.replace("**", "").replace("*", "")
+
+
+def _trading_sections(pdf, data, include_fixed):
+    """'Handelen': cost without battery minus the published-figures estimate.
+    Clearly an estimate; explains the method and lists the sources."""
+    baseline = trading_display_baseline(data, include_fixed)
+    pdf.h2("2. Resultaten overzicht: Handelen (schatting)")
+    pdf.para("Schatting, geen simulatie: het voordeel van de batterij is afgeleid van opbrengsten die "
+             "handelsdiensten en testers publiceren, niet berekend met jouw verbruik en zonnestroom.",
+             size=9, style="B", color=(150, 80, 0))
+    if data.get('provider_comparison'):
+        pdf.para(f"Overzicht voor {data.get('provider_name', 'Leverancier 1')} (Leverancier 1).",
+                 size=9, color=(90, 90, 90))
+    days = data.get('period_days') or 0
+    pdf.key_values([
+        ("Kosten zonder batterij", eur(baseline)),
+        ("Meetperiode", f"{days:.0f} dagen ({days / trading_estimate.DAYS_PER_YEAR:.0%} van een jaar)"),
+    ])
+    pdf.data_table(trading_dataframe(data, include_fixed))
+    pdf.para(f"Voordeel per jaar = capaciteit × €{trading_estimate.LOW_EUR_PER_KWH_YEAR:.0f} (laag) / "
+             f"€{trading_estimate.CENTRAL_EUR_PER_KWH_YEAR:.0f} (midden) / €{trading_estimate.HIGH_EUR_PER_KWH_YEAR:.0f} "
+             "(hoog) per kWh, lager bij weinig vermogen; omgerekend naar de meetperiode en afgetrokken van de kosten "
+             "zonder batterij.",
+             size=8.5, color=(90, 90, 90))
+    if data.get('battery_mode') == "Batterijgrootte vergelijking":
+        pdf.para("In de batterijgrootte vergelijking wordt per grootte geschat; het rendement varieert niet, omdat de "
+                 "gepubliceerde cijfers daar geen onderscheid in maken.", size=8.5, color=(90, 90, 90))
+
+    pdf.h3("Hoe werkt handelen, en waar komt deze schatting vandaan?")
+    for text in (trading_estimate.HOW_IT_WORKS, trading_estimate.METHOD,
+                 trading_estimate.DIFFERENCES, trading_estimate.UNCERTAINTY):
+        pdf.para(_md_plain(text), size=9)
+    pdf.h3("Gebruikte bronnen")
+    sources = published_figures_dataframe()
+    pdf.data_table(sources.drop(columns="Link"))
+    for _, row in sources.iterrows():
+        pdf.para(f"{row['Bron']}: {row['Link']}", size=7.5, color=(90, 90, 90))
+
+    if data.get('provider_comparison'):
+        pdf.h2("3. Vergelijking energieleveranciers")
+        pdf.para("Kosten zonder batterij per contract, en met elke batterij bij de middelste schatting. De geschatte "
+                 "handelsopbrengst is voor elk contract gelijk.", size=9, color=(90, 90, 90))
+        pdf.data_table(trading_provider_dataframe(data, include_fixed))
+
+
 def build_report(data, include_fixed=True, generated_at=None):
     """PDF bytes for a stored result: ``simulation_result`` (has 'all_results';
     empty in 'Geen batterij' mode, which then carries 'baseline_df') or
@@ -646,10 +700,14 @@ def build_report(data, include_fixed=True, generated_at=None):
     providers, acknowledged data-quality warnings)."""
     generated_at = generated_at or datetime.now()
     context = data.get('report_context') or {}
+    is_trade = 'estimates' in data
     is_sweep = 'rows' in data
-    no_battery = not is_sweep and not data.get('all_results')
-    battery_mode = ("Batterijgrootte vergelijking" if is_sweep
-                    else NO_BATTERY_MODE if no_battery else "Handmatige batterijen")
+    no_battery = not is_trade and not is_sweep and not data.get('all_results')
+    if is_trade:
+        battery_mode = data.get('battery_mode', "Handmatige batterijen")
+    else:
+        battery_mode = ("Batterijgrootte vergelijking" if is_sweep
+                        else NO_BATTERY_MODE if no_battery else "Handmatige batterijen")
 
     pdf = _ReportPDF(generated_at)
     pdf.add_page()
@@ -659,7 +717,9 @@ def build_report(data, include_fixed=True, generated_at=None):
     pdf.para(DISCLAIMER, size=9, style="I", color=(150, 80, 0))
 
     _settings_section(pdf, data, context, include_fixed, battery_mode)
-    if is_sweep:
+    if is_trade:
+        _trading_sections(pdf, data, include_fixed)
+    elif is_sweep:
         _sweep_sections(pdf, data, include_fixed)
     elif no_battery:
         _baseline_sections(pdf, data, include_fixed)
