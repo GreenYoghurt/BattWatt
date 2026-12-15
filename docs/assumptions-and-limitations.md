@@ -94,6 +94,26 @@ the flexible (per-kWh) costs scale correctly with the amount of data provided. S
   to discourage needless cycling, not a calibrated wear/warranty model. It has no effect on the
   PV or price-quantile controllers, which don't optimize against a cost function at all.
 
+## "Handelen" is an estimate from published figures, not a simulation
+
+The "Handelen" strategy (`trading_estimate.py`) multiplies the battery capacity by €25 / €50 / €75
+per kWh per year (low / central / high), scaled down for batteries with little power and to the
+length of the data period. Those rates come from figures that trading services (Zonneplan, Frank
+Energie, Tibber) and testers (Eneco trial, Vereniging Eigen Huis) published for 2025–2026:
+
+- Most of them are the providers' own numbers, over different periods, and not independently checked.
+- Whether fees, VAT and own-use of solar power are included is often not stated.
+- Revenue has been falling since 2024 as more batteries join and balancing markets change. Researchers
+  (e.g. CE Delft) expect a large further drop after net metering ends in 2027.
+- The figures are maintained by hand (last checked date shown in the app): there is no open API with
+  trading results. The app links to the providers' own pages with their current figures.
+- The estimate covers the same period as the other simulations, but as a yearly average spread evenly
+  over that period. Revenue is strongly seasonal, so for a short period it can be clearly off.
+- The estimate ignores your consumption, solar production, battery efficiency and the specific
+  service and contract.
+
+See [Optimization & control](optimization-and-control.md#handelen-an-estimate-from-published-figures-trading_estimatepy).
+
 ## MPC uses perfect foresight
 
 `Controller_MPC` optimizes against the actual historical production, consumption, and price data

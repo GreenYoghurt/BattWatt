@@ -214,6 +214,12 @@ in the loop. Each simulated bill uses the same formulas but with the battery-adj
 [Optimization & control](optimization-and-control.md)). Savings are simply
 `baseline_bill − simulated_bill`.
 
+With the **Handelen** strategy no battery is simulated. The bill without battery is computed as
+above; the bill "with battery" is that bill minus an estimate of the trading benefit from published
+figures, scaled to the data period (see
+[Optimization & control](optimization-and-control.md#handelen-an-estimate-from-published-figures-trading_estimatepy)).
+With several providers, every contract gets the same estimated benefit.
+
 ## No-battery mode (current costs only)
 
 The third "Batterijconfiguratie" choice in the sidebar, **Geen batterij (alleen huidige kosten)**,

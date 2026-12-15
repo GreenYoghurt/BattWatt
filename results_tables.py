@@ -7,6 +7,8 @@ the PDF report can build the same tables the page shows.
 """
 import pandas as pd
 
+from billing import fixed_costs_from_breakdown
+
 # Automatic battery-size x efficiency sweep ("Batterijgrootte vergelijking" mode)
 SWEEP_SIZES_KWH = [5, 10, 15, 20]
 SWEEP_SIZE_PRESETS = {5: "Bliq_5kwh", 10: "Bliq_10kwh", 15: "Bliq_15kwh", 20: "Bliq_20kwh"}
@@ -251,3 +253,58 @@ def battery_tax_exemption_note(data):
             "net in de batterij ging en weer aan het net is teruggeleverd, is geen energiebelasting gerekend"
             + (f" ({detail})" if detail else "") + ". Dit geldt alleen als je leverancier en batterij deze "
             "regeling ondersteunen; leveranciers zijn niet verplicht mee te doen.")
+
+
+# ── 'Handelen' (published-figures trading estimate) ──────────────────────────
+
+def trading_display_baseline(data, include_fixed):
+    """Cost without battery of a stored ``trading_result``, with or without fixed costs."""
+    bd = data['breakdown_baseline']
+    return data['cost_baseline'] - (0.0 if include_fixed else fixed_costs_from_breakdown(bd))
+
+
+def trading_dataframe(data, include_fixed):
+    """One row per battery: the yearly benefit range from published figures,
+    the same over the data period, and the resulting cost (central)."""
+    baseline = trading_display_baseline(data, include_fixed)
+    rows = []
+    for item in data['estimates']:
+        est = item['estimate']
+        battery = item['battery']
+        rows.append({
+            "Batterij": item['label'],
+            "Capaciteit (kWh)": round(est['capacity_kwh'], 1),
+            "Vermogen (kW)": round(min(battery.max_charge_kw, battery.max_discharge_kw), 2),
+            "Voordeel/jaar laag (€)": round(est['low_year'], 2),
+            "Voordeel/jaar midden (€)": round(est['central_year'], 2),
+            "Voordeel/jaar hoog (€)": round(est['high_year'], 2),
+            "Voordeel meetperiode midden (€)": round(est['central'], 2),
+            "Kosten met batterij, midden (€)": round(baseline - est['central'], 2),
+        })
+    return pd.DataFrame(rows)
+
+
+def trading_provider_dataframe(data, include_fixed):
+    """With several providers: cost without battery per provider, and with
+    each battery at the central estimate. The estimate doesn't depend on the
+    provider's mark-ups (published figures are per service, not per contract)."""
+    comparison = data.get('provider_comparison') or []
+    names = unique_labels([c['name'] for c in comparison])
+    labels = unique_labels([i['label'] for i in data['estimates']])
+    out = []
+    for name, c in zip(names, comparison):
+        base = provider_cost(c, include_fixed, baseline=True)
+        row = {"Leverancier": name, "Contract": contract_label(c['contract_type']),
+               "Zonder batterij (€)": round(base, 2)}
+        for lbl, item in zip(labels, data['estimates']):
+            row[f"{lbl}, midden (€)"] = round(base - item['estimate']['central'], 2)
+        out.append(row)
+    return pd.DataFrame(out)
+
+
+def published_figures_dataframe():
+    from trading_estimate import PUBLISHED_FIGURES
+    return pd.DataFrame([{
+        "Bron": f["service"], "Gepubliceerd": f["figure"],
+        "€/kWh/jaar": f["eur_per_kwh_year"], "Soort": f["kind"], "Link": f["url"],
+    } for f in PUBLISHED_FIGURES])
