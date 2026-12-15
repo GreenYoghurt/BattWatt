@@ -688,12 +688,6 @@ def _trading_sections(pdf, data, include_fixed):
 
     pdf.h3("Actuele resultaten bekijken")
     pdf.para(trading_estimate.NO_API_NOTE, size=8.5, color=(90, 90, 90))
-    context = data.get('report_context') or {}
-    month_links = trading_estimate.month_overview_links(context.get('period_start'), context.get('period_end'))
-    if month_links:
-        pdf.para("Handelsresultaten per maand van jouw meetperiode (mijnbatterij.nl):", size=9)
-        for month, url in month_links:
-            pdf.para_with_link(f"{month}: ", url, url, size=8)
     for label, url in trading_estimate.LIVE_OVERVIEWS:
         pdf.para_with_link(f"{label}: ", url, url, size=8)
 

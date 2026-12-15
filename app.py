@@ -662,12 +662,8 @@ def _render_trading_results(data):
     st.caption(f"Periode: {period}{days:.0f} dagen ({days / trading_estimate.DAYS_PER_YEAR:.0%} van een jaar). "
                + trading_estimate.period_note(days) + " ⚠️ Gebruik deze resultaten enkel ter oriëntatie.")
 
-    month_links = trading_estimate.month_overview_links(start, end)
     with st.container(border=True):
-        st.markdown("**🔗 Actuele resultaten bekijken**")
-        if month_links:
-            st.markdown("Handelsresultaten van echte batterijen in de maanden van jouw meetdata (mijnbatterij.nl): "
-                        + " · ".join(f"[{m}]({url})" for m, url in month_links))
+        st.markdown("**🔗 Actuele resultaten bekijken** bij de aanbieders zelf")
         st.markdown(" · ".join(f"[{label}]({url})" for label, url in trading_estimate.LIVE_OVERVIEWS))
         st.caption(trading_estimate.NO_API_NOTE)
 
