@@ -52,7 +52,7 @@ DataLoader → merge_data() → Simulator(Battery, Controller) → SimulationRes
 
 This distinction is the most financially significant correctness constraint in the codebase.
 
-Optional on top (`Provider.battery_tax_exemption`, default off; dynamic contracts without net metering only): the 2027 rule against double energy tax on home batteries exempts grid power that was stored and fed back, computed by `battery_grid_reexport_kwh()` from the `battery_net_kwh` column `Simulator` records. `Controller_MPC` models the same rule when the flag is on. With the flag off, nothing changes.
+Optional on top (`Provider.battery_tax_exemption`, default off; dynamic contracts without net metering only): the 2027 rule against double energy tax on home batteries exempts grid power that was stored and fed back (never PV energy; grid and PV energy in the battery mix proportionally), computed by `battery_grid_reexport_kwh()` from the `battery_net_kwh` column `Simulator` records. `Controller_MPC` models it with a linear approximation when the flag is on. With the flag off, nothing changes.
 
 **`billing.py` — cost accounting.** `BillingEngine` wraps a `Provider` and computes absolute bills and savings by comparing a baseline `SimulationResult` (no battery) against a simulated one. `compare_providers()` bills the same baseline and battery results under several providers (the app's provider comparison); the battery is simulated once, and with MPC the first provider drives the dispatch.
 

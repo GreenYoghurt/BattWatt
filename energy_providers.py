@@ -71,19 +71,25 @@ def battery_grid_reexport_kwh(consumption_kwh, feed_in_kwh, battery_net_kwh, rou
     fed back to the grid: the part that is exempt from energy tax from 2027
     when the supplier applies the battery correction (Besluit belastingen op
     milieugrondslag par. 4.11, Stcrt. 2026, 41157; see docs/cost-calculation.md).
+    Solar power that passes through the battery is never exempt (it was never
+    taxed on import) and never reduces the taxable import.
 
-    Inputs are per interval: grid import (``consumption_kwh``), grid export
-    (``feed_in_kwh``) and the battery system's net draw from the connection
-    (``battery_net_kwh``: + charging, - discharging; ``Simulator`` records it).
+    Like the supplier, who reads both the smart meter and the battery, it
+    works from per-interval flows: grid import (``consumption_kwh``), grid
+    export (``feed_in_kwh``) and the battery system's net draw from the
+    connection (``battery_net_kwh``: + charging, - discharging; recorded by
+    ``Simulator``).
 
-    Attribution within an interval: own PV surplus goes into the battery
-    before grid power does, and battery output exported is the battery's (not
-    PV's). Across intervals the function keeps two ledgers of stored energy
-    (losses split evenly over charging and discharging, like ``Battery``):
-    everything stored, and the part of it that came from the grid. Exports
-    from the battery use the grid-charged part first; the grid-charged part
-    can never exceed what is stored. Losses are never exempt: only energy
-    that actually reaches the grid counts.
+    Within an interval: own PV surplus goes into the battery before grid power
+    does (``grid_to_battery = min(import, charge)``), and battery output that is
+    exported counts as the battery's (``battery_to_grid = min(export, discharge)``).
+
+    Across intervals the battery's content is tracked as two stocks: energy
+    charged from the grid and energy charged from PV (after charge losses;
+    losses split evenly over charging and discharging, like ``Battery``).
+    They mix: every discharge, to the home or to the grid, takes from both in
+    proportion to their share at that moment. Only the grid share of what is
+    fed back to the grid is exempt; losses are never exempt.
     """
     leg = math.sqrt(round_trip_efficiency) if round_trip_efficiency > 0 else 1.0
     stored = 0.0        # kWh in the battery (after charge losses)
@@ -92,14 +98,16 @@ def battery_grid_reexport_kwh(consumption_kwh, feed_in_kwh, battery_net_kwh, rou
     for imp, exp, net in zip(consumption_kwh, feed_in_kwh, battery_net_kwh):
         charge = max(net, 0.0)
         discharge = max(-net, 0.0)
-        grid_to_battery = min(imp, charge)
-        battery_to_grid = min(exp, discharge)
-
-        stored = max(0.0, stored + charge * leg - discharge / leg)
-        grid_stored += grid_to_battery * leg
-        reexport = min(battery_to_grid, grid_stored * leg)
-        grid_stored = min(grid_stored - reexport / leg, stored)
-        grid_stored = max(grid_stored, 0.0)
+        reexport = 0.0
+        if charge > 0:
+            stored += charge * leg
+            grid_stored += min(imp, charge) * leg
+        elif discharge > 0 and stored > 0:
+            grid_share = min(1.0, grid_stored / stored)
+            reexport = min(exp, discharge) * grid_share
+            removed = min(discharge / leg, stored)
+            stored -= removed
+            grid_stored = max(0.0, grid_stored - removed * grid_share)
         exempt.append(reexport)
     return exempt
 

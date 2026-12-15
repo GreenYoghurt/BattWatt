@@ -113,7 +113,7 @@ app sets from the "Geen dubbele energiebelasting op batterijstroom" checkbox; ne
 metering), grid power that the battery feeds back is not taxed (see
 [Cost calculation](cost-calculation.md#no-double-energy-tax-on-battery-power-from-2027-optional)).
 That makes charging from the grid to sell later much more attractive, so the LP gets three extra
-variables per step and the same attribution as billing:
+variables per step:
 
 | Variable | Meaning |
 |---|---|
@@ -129,11 +129,20 @@ cost = (as above) − Σ reexport[t] * energy_tax * (1 + 21% VAT)
 ```
 
 `≤` in the first line lets grid-charged energy also go to the home (then it stays taxed); the cap
-`grid_soc ≤ soc` makes that happen once the battery runs low. Each solve starts from the
-`grid_soc` the previous plan had for that moment (capped by the actual SoC). With the option off
-none of this is added, so the default model and its results are unchanged. On the test year
-(`tests/test_mpc_e2e.py` setup) switching it on raised the cycles from about 212 to 364 and lowered
-the variable cost by about €135, because the battery now also trades with the grid.
+`grid_soc ≤ soc` makes that happen once the battery runs low. PV-charged energy never earns the
+refund. Each solve starts from the `grid_soc` the previous plan had for that moment (capped by the
+actual SoC). With the option off none of this is added, so the default model and its results are
+unchanged.
+
+**The LP is an approximation of the billing rule.** Billing mixes grid and PV energy in the battery
+proportionally (see [Cost calculation](cost-calculation.md#no-double-energy-tax-on-battery-power-from-2027-optional)).
+That is a product of two decision variables (share × discharge), which a linear program can't
+express, so the LP may instead choose which stock a discharge comes from. When PV and grid energy
+share the battery, it slightly overvalues the correction; the bill always uses the proportional rule,
+so reported costs and savings are not overstated. On the test year (`tests/test_mpc_e2e.py` setup)
+the MPC planned with 2,135 kWh of re-exported grid energy and the bill exempted 1,776 kWh. Switching
+the option on raised the cycles from about 212 to 364 and lowered the variable cost from €85.57 to
+−€4.97 (about €91), because the battery now also trades with the grid.
 
 ### Horizon, re-optimization, and plan caching
 

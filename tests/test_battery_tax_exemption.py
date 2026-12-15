@@ -55,6 +55,34 @@ def test_home_use_drains_grid_part_once_battery_runs_low():
     assert sum(battery_grid_reexport_kwh(imp, exp, net, 1.0)) == pytest.approx(1.0)
 
 
+def test_pv_and_grid_energy_mix_proportionally():
+    # 2 kWh from the grid and 2 kWh from PV in the battery, then 2 kWh exported:
+    # half of it is grid energy, so only 1 kWh is exempt (not 2).
+    imp = [2.0, 0.0, 0.0]
+    exp = [0.0, 0.0, 2.0]
+    net = [2.0, 2.0, -2.0]
+    assert battery_grid_reexport_kwh(imp, exp, net, 1.0) == pytest.approx([0.0, 0.0, 1.0])
+
+
+def test_home_use_takes_its_share_of_grid_energy():
+    # 2 grid + 2 PV stored; 2 kWh used at home (half grid), then 2 kWh exported.
+    imp = [2.0, 0.0, 0.0, 0.0]
+    exp = [0.0, 0.0, 0.0, 2.0]
+    net = [2.0, 2.0, -2.0, -2.0]
+    assert sum(battery_grid_reexport_kwh(imp, exp, net, 1.0)) == pytest.approx(1.0)
+
+
+def test_exempt_never_exceeds_grid_charge_or_export():
+    rng = np.random.default_rng(0)
+    net = rng.normal(0, 1, 500)
+    imp = np.clip(rng.normal(0.5, 1, 500), 0, None)
+    exp = np.clip(rng.normal(0.5, 1, 500), 0, None)
+    exempt = np.array(battery_grid_reexport_kwh(imp, exp, net, 0.9))
+    assert (exempt >= 0).all()
+    assert (exempt <= np.minimum(exp, np.clip(-net, 0, None)) + 1e-12).all()
+    assert exempt.sum() <= np.minimum(imp, np.clip(net, 0, None)).sum() * 0.9 + 1e-9
+
+
 # ── Billing ───────────────────────────────────────────────────────────────────
 
 def _result(imp, exp, net, price=0.1, rte=1.0):
