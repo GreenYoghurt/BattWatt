@@ -655,8 +655,21 @@ def _render_trading_results(data):
                          f"Per jaar: €{est['low_year']:.0f} (laag) – €{est['central_year']:.0f} (midden) – "
                          f"€{est['high_year']:.0f} (hoog)."))
     days = data.get('period_days') or 0
-    st.caption(f"Voordeel omgerekend naar de periode van je meetdata ({days:.0f} dagen, "
-               f"{days / trading_estimate.DAYS_PER_YEAR:.0%} van een jaar). ⚠️ Gebruik deze resultaten enkel ter oriëntatie.")
+    context = data.get('report_context') or {}
+    start, end = context.get('period_start'), context.get('period_end')
+    period = (f"{pd.Timestamp(start):%d-%m-%Y} t/m {pd.Timestamp(end):%d-%m-%Y}, " if start is not None and end is not None
+              else "")
+    st.caption(f"Periode: {period}{days:.0f} dagen ({days / trading_estimate.DAYS_PER_YEAR:.0%} van een jaar). "
+               + trading_estimate.period_note(days) + " ⚠️ Gebruik deze resultaten enkel ter oriëntatie.")
+
+    month_links = trading_estimate.month_overview_links(start, end)
+    with st.container(border=True):
+        st.markdown("**🔗 Actuele resultaten bekijken**")
+        if month_links:
+            st.markdown("Handelsresultaten van echte batterijen in de maanden van jouw meetdata (mijnbatterij.nl): "
+                        + " · ".join(f"[{m}]({url})" for m, url in month_links))
+        st.markdown(" · ".join(f"[{label}]({url})" for label, url in trading_estimate.LIVE_OVERVIEWS))
+        st.caption(trading_estimate.NO_API_NOTE)
 
     table = _trading_dataframe(data, include_fixed)
     if is_sweep:
@@ -671,7 +684,8 @@ def _render_trading_results(data):
         st.markdown(trading_estimate.METHOD)
         st.markdown(trading_estimate.DIFFERENCES)
         st.markdown(trading_estimate.UNCERTAINTY)
-        st.markdown("**Gebruikte bronnen** (omgerekend naar € per kWh capaciteit per jaar):")
+        st.markdown(f"**Gebruikte bronnen** (omgerekend naar € per kWh capaciteit per jaar; laatst gecontroleerd op "
+                    f"{trading_estimate.FIGURES_CHECKED_ON}):")
         st.dataframe(_published_figures_dataframe(), use_container_width=True, hide_index=True,
                      column_config={"Link": st.column_config.LinkColumn("Link")})
 

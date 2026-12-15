@@ -213,6 +213,28 @@ figures don't break results down by them. The benefit is **not added to** a PV P
 simulation: the published figures usually already include some own-use of solar power, so that
 would count it twice.
 
+**No automatic update, and why.** Checked December 2026:
+
+- Frank Energie's public GraphQL API (`graphql.frankenergie.nl`) serves market prices without login, but
+  its battery results (`smartBatteries`, `smartBatterySummary`, …) need a logged-in user.
+- Tibber's API needs a token for everything.
+- Zonneplan only shows a static average on its website.
+- The crowd-sourced overview mijnbatterij.nl has monthly results per provider, but through undocumented
+  endpoints whose `robots.txt` disallows automated access.
+
+So the figures are maintained by hand (`PUBLISHED_FIGURES`, with `FIGURES_CHECKED_ON` shown in the UI).
+The results page and the PDF link to the live overviews (`LIVE_OVERVIEWS`) and to mijnbatterij.nl's
+monthly results for **each month the meter data covers** (`month_overview_links()`), so users can check
+the same period themselves.
+
+**Same period as the other simulations.** The bill without battery, and every PV/MPC run, covers exactly
+the meter-data period. The trading estimate does too: `benefit = benefit_year × period_days / 365`,
+using the number of quarter-hours in the data. No open source publishes monthly figures, so this is a
+**yearly average spread evenly over the period**: seasons are not reflected. `period_note()` says so in
+the UI and the PDF, and warns when the data covers less than about 11 months, because trading revenue
+is clearly seasonal (summer and autumn usually higher than winter). If mijnbatterij.nl ever agrees to
+API use, its monthly medians per provider would allow a per-month estimate for the actual period.
+
 **How it differs from the other strategies.** PV Prioriteit and MPC are simulations with the user's
 own consumption, PV and quarter-hourly day-ahead prices. MPC trades with the grid, but only on the
 day-ahead market and with perfect foresight. Handelen uses the meter data only for the bill without a

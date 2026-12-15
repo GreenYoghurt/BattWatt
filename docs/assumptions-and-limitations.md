@@ -105,8 +105,11 @@ Energie, Tibber) and testers (Eneco trial, Vereniging Eigen Huis) published for 
 - Whether fees, VAT and own-use of solar power are included is often not stated.
 - Revenue has been falling since 2024 as more batteries join and balancing markets change. Researchers
   (e.g. CE Delft) expect a large further drop after net metering ends in 2027.
-- Revenue is strongly seasonal, so a short data period scales a yearly figure that may not
-  match that season.
+- The figures are maintained by hand (last checked date shown in the app): there is no open API with
+  trading results. The app links to live overviews, including mijnbatterij.nl's monthly results for the
+  months of your data.
+- The estimate covers the same period as the other simulations, but as a yearly average spread evenly
+  over that period. Revenue is strongly seasonal, so for a short period it can be clearly off.
 - The estimate ignores your consumption, solar production, battery efficiency and the specific
   service and contract.
 

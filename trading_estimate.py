@@ -53,6 +53,32 @@ PUBLISHED_FIGURES = [
     },
 ]
 
+# When PUBLISHED_FIGURES were last checked against their sources (shown in the UI).
+FIGURES_CHECKED_ON = "15 december 2026"
+
+# Why there is no automatic update. Checked December 2026: Frank Energie's and
+# Tibber's APIs only return battery results after logging in, Zonneplan has no
+# API, and the crowd-sourced overview mijnbatterij.nl has undocumented
+# endpoints whose robots.txt disallows automated access. So the figures above
+# are maintained by hand, and the UI links to the live overviews instead.
+NO_API_NOTE = (
+    "Er is geen openbare API met actuele handelsresultaten: Frank Energie en Tibber tonen die alleen na "
+    "inloggen, Zonneplan publiceert alleen een gemiddelde op de website, en mijnbatterij.nl staat geen "
+    "geautomatiseerde toegang toe. De gebruikte cijfers zijn daarom met de hand verzameld (laatst "
+    f"gecontroleerd op {FIGURES_CHECKED_ON}). Actuele cijfers bekijk je via de links."
+)
+
+# mijnbatterij.nl shows crowd-shared trading results per month from mid-2024.
+MIJNBATTERIJ_MONTH_URL = "https://mijnbatterij.nl/resultaten/handel/maand/{month}"
+MIJNBATTERIJ_FIRST_MONTH = "2024-06"
+LIVE_OVERVIEWS = [
+    ("mijnbatterij.nl: handelsresultaten per maand (gedeeld door gebruikers, per aanbieder)",
+     "https://mijnbatterij.nl/resultaten/handel/maand"),
+    ("mijnbatterij.nl: jaaroverzicht", "https://mijnbatterij.nl/resultaten/handel/jaar"),
+    ("Zonneplan: gemiddelde opbrengst per batterijgrootte", "https://www.zonneplan.nl/thuisbatterij/opbrengst"),
+    ("Frank Energie: resultaten per batterijmodel", "https://www.frankenergie.nl/nl/thuisbatterij/vergelijken"),
+]
+
 # Range used for the estimate, € per kWh capacity per year (incl. VAT), for
 # 2025–2026 market conditions. Central = where the measured averages of
 # Zonneplan and Frank cluster; high = good years / high-power batteries (not
@@ -118,6 +144,35 @@ def period_days(index):
         return 0.0
     step = (index[1] - index[0]).total_seconds() / 86400
     return len(index) * step
+
+
+def period_months(start, end):
+    """'YYYY-MM' of every calendar month between two timestamps (inclusive)."""
+    import pandas as pd
+    if start is None or end is None:
+        return []
+    months = pd.period_range(pd.Timestamp(start).to_period("M"), pd.Timestamp(end).to_period("M"), freq="M")
+    return [str(m) for m in months]
+
+
+def month_overview_links(start, end, max_links=24):
+    """Links to mijnbatterij.nl's monthly trading results for the months the
+    meter data covers, so users can compare the same period themselves.
+    Months before mijnbatterij.nl has data are skipped."""
+    months = [m for m in period_months(start, end) if m >= MIJNBATTERIJ_FIRST_MONTH]
+    return [(m, MIJNBATTERIJ_MONTH_URL.format(month=m)) for m in months[-max_links:]]
+
+
+def period_note(period_days_):
+    """Dutch note on how the estimate relates to the data period."""
+    note = (f"De schatting geldt voor precies dezelfde periode als de andere berekeningen: de {period_days_:.0f} "
+            "dagen van je meetdata. Omdat er geen openbare maandcijfers zijn, is dat een **jaargemiddelde, "
+            f"omgerekend naar die {period_days_:.0f} dagen**; seizoenen tellen dus niet mee.")
+    if period_days_ < 330:
+        note += (" Je meetdata beslaat minder dan een jaar, terwijl handelsopbrengsten per seizoen sterk verschillen "
+                 "(zomer en najaar meestal hoger dan de winter). Vergelijk daarom ook de maandcijfers voor jouw "
+                 "periode via de links.")
+    return note
 
 
 # ── Dutch explanation, shared by app.py and report.py ─────────────────────────

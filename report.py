@@ -666,6 +666,7 @@ def _trading_sections(pdf, data, include_fixed):
         ("Meetperiode", f"{days:.0f} dagen ({days / trading_estimate.DAYS_PER_YEAR:.0%} van een jaar)"),
     ])
     pdf.data_table(trading_dataframe(data, include_fixed))
+    pdf.para(_md_plain(trading_estimate.period_note(days)), size=8.5, color=(90, 90, 90))
     pdf.para(f"Voordeel per jaar = capaciteit × €{trading_estimate.LOW_EUR_PER_KWH_YEAR:.0f} (laag) / "
              f"€{trading_estimate.CENTRAL_EUR_PER_KWH_YEAR:.0f} (midden) / €{trading_estimate.HIGH_EUR_PER_KWH_YEAR:.0f} "
              "(hoog) per kWh, lager bij weinig vermogen; omgerekend naar de meetperiode en afgetrokken van de kosten "
@@ -679,11 +680,22 @@ def _trading_sections(pdf, data, include_fixed):
     for text in (trading_estimate.HOW_IT_WORKS, trading_estimate.METHOD,
                  trading_estimate.DIFFERENCES, trading_estimate.UNCERTAINTY):
         pdf.para(_md_plain(text), size=9)
-    pdf.h3("Gebruikte bronnen")
+    pdf.h3(f"Gebruikte bronnen (laatst gecontroleerd op {trading_estimate.FIGURES_CHECKED_ON})")
     sources = published_figures_dataframe()
     pdf.data_table(sources.drop(columns="Link"))
     for _, row in sources.iterrows():
         pdf.para(f"{row['Bron']}: {row['Link']}", size=7.5, color=(90, 90, 90))
+
+    pdf.h3("Actuele resultaten bekijken")
+    pdf.para(trading_estimate.NO_API_NOTE, size=8.5, color=(90, 90, 90))
+    context = data.get('report_context') or {}
+    month_links = trading_estimate.month_overview_links(context.get('period_start'), context.get('period_end'))
+    if month_links:
+        pdf.para("Handelsresultaten per maand van jouw meetperiode (mijnbatterij.nl):", size=9)
+        for month, url in month_links:
+            pdf.para_with_link(f"{month}: ", url, url, size=8)
+    for label, url in trading_estimate.LIVE_OVERVIEWS:
+        pdf.para_with_link(f"{label}: ", url, url, size=8)
 
     if data.get('provider_comparison'):
         pdf.h2("3. Vergelijking energieleveranciers")

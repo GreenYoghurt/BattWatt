@@ -34,6 +34,10 @@ def test_trading_estimate_runs_and_explains(app, mode):
     assert "Resultaten Overzicht: Handelen (schatting)" in [h.value for h in app.header]
     assert any("geen simulatie" in w.value for w in app.warning)
     assert any("Gebruikte bronnen" in m.value for m in app.markdown)
+    # Same period as the other runs, with links to the live monthly overviews of that period.
+    assert any("Actuele resultaten bekijken" in m.value for m in app.markdown)
+    assert any("mijnbatterij.nl/resultaten/handel/maand/2025-06" in m.value for m in app.markdown)
+    assert any("jaargemiddelde" in c.value for c in app.caption)
 
 
 def test_trading_with_two_providers(app):

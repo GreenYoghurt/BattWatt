@@ -100,3 +100,30 @@ def test_trading_report(merged_df, baseline, mode):
     assert "Gebruikte bronnen" in text and "zonneplan.nl" in text
     assert "Vergelijking energieleveranciers" in text
     assert report.eur(trading_display_baseline(data, True)) in text
+
+
+def test_period_months_and_links_cover_the_data_period():
+    start, end = pd.Timestamp("2024-04-20"), pd.Timestamp("2024-07-03 23:45")
+    assert te.period_months(start, end) == ["2024-04", "2024-05", "2024-06", "2024-07"]
+    links = te.month_overview_links(start, end)
+    # mijnbatterij.nl has monthly results from mid-2024 only.
+    assert [m for m, _ in links] == ["2024-06", "2024-07"]
+    assert links[0][1] == "https://mijnbatterij.nl/resultaten/handel/maand/2024-06"
+    assert te.month_overview_links(None, None) == []
+
+
+def test_period_note_states_annual_average_and_season_warning():
+    short = te.period_note(14)
+    assert "14 dagen" in short and "jaargemiddelde" in short and "seizoen" in short
+    assert "minder dan een jaar" not in te.period_note(365)
+
+
+def test_report_has_live_links_and_check_date(merged_df, baseline):
+    data = _trading_result(merged_df, baseline, [DYNAMIC])
+    reader, text, _ = _read(report.build_report(data, generated_at=GENERATED_AT))
+    assert te.FIGURES_CHECKED_ON in text
+    assert "Actuele resultaten bekijken" in text and "jaargemiddelde" in text
+    uris = [a.get_object()["/A"].get("/URI") for page in reader.pages
+            for a in (page.get("/Annots") or []) if "/A" in a.get_object()]
+    assert "https://mijnbatterij.nl/resultaten/handel/maand/2025-06" in uris
+    assert "https://www.zonneplan.nl/thuisbatterij/opbrengst" in uris
