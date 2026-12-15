@@ -1471,15 +1471,17 @@ if strategy_map.get(selected_strategy) == "MPC":
               "thuisbatterij en weer **teruglevert aan het net**, buiten de energiebelasting laten. Zonder deze "
               "regeling betaal je na het einde van de salderingsregeling energiebelasting op die stroom, terwijl "
               "je hem niet zelf verbruikt.\n\n"
+              "Je leverancier leest daarvoor je **slimme meter én je batterij** uit, bepaalt welke stroom van het "
+              "net de batterij in is gegaan en daarna weer het net op, en houdt daarover geen energiebelasting in. "
+              "**Zonnestroom telt niet mee:** daarover betaalde je bij afname al geen energiebelasting.\n\n"
               "**Zet dit alleen aan als jouw leverancier én batterij dit ondersteunen.** Leveranciers zijn niet "
-              "verplicht mee te doen, en er is een slimme meter plus een aparte meting van wat de batterij laadt "
-              "en ontlaadt nodig.\n\n"
+              "verplicht mee te doen.\n\n"
               "Wat de app dan doet: Kosten Optimaal (MPC) houdt rekening met de lagere belasting (laden van het net "
-              "om later terug te leveren wordt aantrekkelijker), en over stroom die van het net in de batterij ging "
-              "en weer aan het net is teruggeleverd wordt geen energiebelasting gerekend. Stroom uit de batterij "
-              "die je zelf verbruikt, en de laad-/ontlaadverliezen, blijven belast. Geldt voor alle dynamische "
-              "contracten in de vergelijking; bij een vast contract zit de energiebelasting in het tarief en "
-              "verandert er niets."),
+              "om later terug te leveren wordt aantrekkelijker). Per kwartier volgt de app welk deel van de "
+              "batterij-inhoud van het net komt en welk deel van je zonnepanelen; alleen het netdeel van wat de "
+              "batterij teruglevert is vrijgesteld. Stroom uit de batterij die je zelf verbruikt, en de "
+              "laad-/ontlaadverliezen, blijven belast. Geldt voor alle dynamische contracten in de vergelijking; "
+              "bij een vast contract zit de energiebelasting in het tarief en verandert er niets."),
     )
 for p in providers:
     p.battery_tax_exemption = battery_tax_exemption

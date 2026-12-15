@@ -24,8 +24,8 @@ class Controller_MPC(BaseController):
         self.solver_name = solver_name
         self.energy_tax = get_energy_tax_excl_vat(2025)
         # 2027 battery correction: grid power stored and fed back is not taxed.
-        # Defaults to the provider's setting; billing applies the same rule
-        # (energy_providers.battery_grid_reexport_kwh). Not with net metering.
+        # Defaults to the provider's setting; billing settles it with
+        # energy_providers.battery_grid_reexport_kwh. Not with net metering.
         if battery_tax_exemption is None:
             battery_tax_exemption = getattr(provider, 'battery_tax_exemption', False)
         self.battery_tax_exemption = bool(battery_tax_exemption) and not getattr(provider, 'net_metering', False)
@@ -152,9 +152,13 @@ class Controller_MPC(BaseController):
 
     def _add_battery_tax_exemption(self, m):
         """Tracks grid-charged energy in the battery and lets the battery's
-        exports of it earn back the energy tax. Same attribution as billing:
-        exported battery energy uses the grid-charged part first, and that
-        part never exceeds what is stored."""
+        exports of it earn back the energy tax; PV-charged energy earns
+        nothing. Billing mixes the two stocks proportionally
+        (energy_providers.battery_grid_reexport_kwh), which is bilinear and
+        can't be expressed in this LP. Here the optimiser may instead choose
+        which stock a discharge comes from, so it slightly overvalues the
+        correction when PV and grid energy share the battery; the bill always
+        uses the proportional rule. See docs/optimization-and-control.md."""
         m.grid_to_battery = pyo.Var(m.T, within=pyo.NonNegativeReals)
         m.reexport = pyo.Var(m.T, within=pyo.NonNegativeReals)
         m.grid_soc = pyo.Var(m.T, within=pyo.NonNegativeReals)
