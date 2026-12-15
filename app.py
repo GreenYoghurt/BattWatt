@@ -25,6 +25,7 @@ from results_tables import (
     cheapest_option as _cheapest_option,
     all_option_costs as _all_option_costs,
     provider_breakdown_dataframe as _provider_breakdown_dataframe,
+    battery_tax_exemption_note as _battery_tax_exemption_note,
     NO_BATTERY_MODE,
 )
 # Failure reporting is optional: if the module is broken or a dependency is
@@ -560,6 +561,10 @@ def _render_sweep_results(sweep_data):
         f"Baseline (geen batterij): **€{cost_baseline_display:,.2f}** — "
         f"strategie: **{strategy}**"
     )
+
+    tax_note = _battery_tax_exemption_note(sweep_data)
+    if tax_note:
+        st.caption("🔋 " + tax_note)
 
     cost_fig, savings_fig = _build_sweep_charts(rows, include_fixed_sweep)
     st.caption("Band = 80–95% rendement, lijn = 90%. Gebruik het camera-icoon rechtsboven in een grafiek om hem als PNG op te slaan.")
@@ -1358,6 +1363,30 @@ if not no_battery:
         help=strategy_help
     )
 
+# 2027 battery correction on energy tax (Stcrt. 2026, 41157). Only with MPC:
+# PV Prioriteit never feeds battery energy back to the grid, so it can't gain.
+battery_tax_exemption = False
+if strategy_map.get(selected_strategy) == "MPC":
+    battery_tax_exemption = st.sidebar.checkbox(
+        "Geen dubbele energiebelasting op batterijstroom (vanaf 2027)", value=False,
+        key="battery_tax_exemption",
+        help=("Vanaf 1 januari 2027 mag je energieleverancier stroom die je van het net haalt, opslaat in je "
+              "thuisbatterij en weer **teruglevert aan het net**, buiten de energiebelasting laten. Zonder deze "
+              "regeling betaal je na het einde van de salderingsregeling energiebelasting op die stroom, terwijl "
+              "je hem niet zelf verbruikt.\n\n"
+              "**Zet dit alleen aan als jouw leverancier én batterij dit ondersteunen.** Leveranciers zijn niet "
+              "verplicht mee te doen, en er is een slimme meter plus een aparte meting van wat de batterij laadt "
+              "en ontlaadt nodig.\n\n"
+              "Wat de app dan doet: Kosten Optimaal (MPC) houdt rekening met de lagere belasting (laden van het net "
+              "om later terug te leveren wordt aantrekkelijker), en over stroom die van het net in de batterij ging "
+              "en weer aan het net is teruggeleverd wordt geen energiebelasting gerekend. Stroom uit de batterij "
+              "die je zelf verbruikt, en de laad-/ontlaadverliezen, blijven belast. Geldt voor alle dynamische "
+              "contracten in de vergelijking; bij een vast contract zit de energiebelasting in het tarief en "
+              "verandert er niets."),
+    )
+for p in providers:
+    p.battery_tax_exemption = battery_tax_exemption
+
 # Price data always via API; manual upload kept in back-end only
 price_source = "Automatisch (ENTSO-E API)"
 uploaded_price = None
@@ -1485,6 +1514,7 @@ def _report_context(merged_df, acknowledged_checks):
         'n_intervals': len(ts),
         'interval_minutes': interval_minutes,
         'providers': list(providers),
+        'battery_tax_exemption': battery_tax_exemption,
         'acknowledged_checks': [(c.title, c.message) for c in acknowledged_checks],
     }
 
@@ -1793,6 +1823,9 @@ elif 'simulation_result' in st.session_state:
             extra_cols[i + 1].metric("Batterij Cycli 🔄", f"{cycles:.1f}")
 
     st.caption("⚠️ **Let op:** Deze waarden zijn schattingen gebaseerd op historische data en simulatiemodellen. De werkelijke resultaten kunnen afwijken door o.a. weersomstandigheden, batterij-degradatie en wijzigingen in markttarieven. Gebruik deze resultaten enkel ter oriëntatie.")
+    tax_note = _battery_tax_exemption_note(res_data)
+    if tax_note:
+        st.caption("🔋 " + tax_note)
 
     st.divider()
 

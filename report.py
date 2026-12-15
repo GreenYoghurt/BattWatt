@@ -28,6 +28,7 @@ from results_tables import (
     NO_BATTERY_MODE, SWEEP_SIZES_KWH, all_option_costs, breakdown_dataframe, cheapest_option,
     contract_label, provider_breakdown_dataframe, provider_comparison_dataframe, provider_cost,
     sweep_breakdown_options, sweep_provider_dataframe, sweep_summary_dataframe, unique_labels,
+    battery_tax_exemption_note,
 )
 
 # File name of the "Download volledig rapport (PDF)" download (issue #48).
@@ -416,6 +417,8 @@ def _settings_section(pdf, data, context, include_fixed, battery_mode):
     pairs.append(("Batterijconfiguratie", battery_mode))
     if battery_mode != NO_BATTERY_MODE:
         pairs.append(("Aansturing", STRATEGY_LABELS.get(data['strategy'], data['strategy'])))
+        if context.get('battery_tax_exemption'):
+            pairs.append(("Energiebelasting batterijstroom", "geen dubbele belasting (regeling vanaf 2027)"))
     pairs += [
         ("Vaste kosten meegenomen", "ja" if include_fixed else "nee"),
         ("Marktprijzen", "Day-ahead prijzen NL (ENTSO-E)"),
@@ -492,6 +495,9 @@ def _manual_sections(pdf, data, include_fixed):
     pdf.data_table(pd.DataFrame(summary))
     if mpc:
         pdf.para(MPC_NOTE, size=8.5, color=(90, 90, 90))
+    tax_note = battery_tax_exemption_note(data)
+    if tax_note:
+        pdf.para(tax_note, size=8.5, color=(90, 90, 90))
 
     if bd_base and all(r['breakdown_simulated'] for r in all_results):
         pdf.h3("Kostenopbouw vergelijking")
@@ -608,6 +614,9 @@ def _sweep_sections(pdf, data, include_fixed):
         ("Hoogste besparing", f"{eur(best['savings_variable'])} met {best['size_kwh']} kWh "
                               f"@ {best['efficiency']:.0%} rendement"),
     ])
+    tax_note = battery_tax_exemption_note(data)
+    if tax_note:
+        pdf.para(tax_note, size=8.5, color=(90, 90, 90))
     pdf.h3("Details per configuratie")
     pdf.data_table(sweep_summary_dataframe(rows, include_fixed))
     suffix = "incl. vaste kosten" if include_fixed else "excl. vaste kosten"

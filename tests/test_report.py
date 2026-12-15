@@ -401,3 +401,19 @@ def test_single_provider_report_has_no_provider_breakdown(merged_df, baseline):
     data = _manual_result(merged_df, baseline, [DYNAMIC])
     _, text, _ = _read(report.build_report(data, generated_at=GENERATED_AT))
     assert "Kostenopbouw per leverancier" not in text
+
+
+def test_report_mentions_battery_tax_exemption(merged_df, baseline):
+    data = _manual_result(merged_df, baseline, [DYNAMIC])
+    _, text, _ = _read(report.build_report(data, generated_at=GENERATED_AT))
+    assert "dubbele" not in text  # off by default: nothing about it
+
+    data["report_context"]["battery_tax_exemption"] = True
+    _, text, _ = _read(report.build_report(data, generated_at=GENERATED_AT))
+    assert "Energiebelasting batterijstroom" in text
+    assert "Geen dubbele energiebelasting op batterijstroom" in text
+
+    sweep = _sweep_result(merged_df, baseline, [DYNAMIC])
+    sweep["report_context"]["battery_tax_exemption"] = True
+    _, text, _ = _read(report.build_report(sweep, generated_at=GENERATED_AT))
+    assert "Geen dubbele energiebelasting op batterijstroom" in text

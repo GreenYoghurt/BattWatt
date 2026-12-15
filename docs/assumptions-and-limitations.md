@@ -36,6 +36,15 @@ curtailed" is exactly the scenario it cannot see or simulate.
   `BillingEngine` do support the current net-metering regime (`net_metering=True`), but there is
   no UI control to switch to it — see
   [Cost calculation](cost-calculation.md#net-metering-vs-gross-accounting).
+- **No double energy tax on battery power is optional and simplified.** From 2027 suppliers *may*
+  leave grid power that is stored in a home battery and fed back out of the energy tax
+  (Stcrt. 2026, 41157). The app offers it as an opt-in under "🎛️ Aansturing" (only with Kosten
+  Optimaal (MPC)), because not every supplier and battery supports it. The rule prescribes no
+  method, so the app picks one: PV fills the battery before grid power, battery exports use
+  grid-charged energy first, losses stay taxed, and it is applied to every dynamic contract in the
+  comparison but never to fixed contracts. Real suppliers may attribute more strictly, so treat the
+  result as an upper bound. See
+  [Cost calculation](cost-calculation.md#no-double-energy-tax-on-battery-power-from-2027-optional).
 - **ENTSO-E day-ahead prices are used as-is**, with markups/tax/VAT applied on top
   (`energy_providers.py`). Real dynamic contracts may include additional imbalance costs,
   hedging/portfolio fees, or settle on a different granularity than the modeled 15-minute

@@ -103,7 +103,37 @@ tunable heuristic, not a calibrated battery-wear or warranty model.
 [Cost calculation](cost-calculation.md#net-metering-vs-gross-accounting)), this is consistent
 with what the app actually bills today, but a net-metering-enabled `Provider` passed to
 `Controller_MPC` from a script would still optimize as if taxed on gross import while
-`BillingEngine` bills it on net import — the two would disagree.
+`BillingEngine` bills it on net import — the two would disagree. The optional 2027 battery
+correction below is the only exception to "always taxes gross import".
+
+### No double energy tax on battery power (optional)
+
+With `battery_tax_exemption` on (by default taken from `provider.battery_tax_exemption`, which the
+app sets from the "Geen dubbele energiebelasting op batterijstroom" checkbox; never with net
+metering), grid power that the battery feeds back is not taxed (see
+[Cost calculation](cost-calculation.md#no-double-energy-tax-on-battery-power-from-2027-optional)).
+That makes charging from the grid to sell later much more attractive, so the LP gets three extra
+variables per step and the same attribution as billing:
+
+| Variable | Meaning |
+|---|---|
+| `grid_to_battery[t]` | battery charge that came from the grid: `≤ grid_import[t]`, `≤ to_battery[t]` |
+| `reexport[t]` | grid-charged battery energy fed back: `≤ grid_export[t]`, `≤ from_battery[t]` |
+| `grid_soc[t]` | grid-charged energy in the battery: `≤ soc[t]` |
+
+```
+grid_soc[t] ≤ grid_soc[t-1] + grid_to_battery[t-1] * eta_charge − reexport[t-1] / eta_discharge
+reexport[t] / eta_discharge ≤ grid_soc[t]
+
+cost = (as above) − Σ reexport[t] * energy_tax * (1 + 21% VAT)
+```
+
+`≤` in the first line lets grid-charged energy also go to the home (then it stays taxed); the cap
+`grid_soc ≤ soc` makes that happen once the battery runs low. Each solve starts from the
+`grid_soc` the previous plan had for that moment (capped by the actual SoC). With the option off
+none of this is added, so the default model and its results are unchanged. On the test year
+(`tests/test_mpc_e2e.py` setup) switching it on raised the cycles from about 212 to 364 and lowered
+the variable cost by about €135, because the battery now also trades with the grid.
 
 ### Horizon, re-optimization, and plan caching
 

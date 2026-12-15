@@ -38,7 +38,7 @@ class Simulator:
         if progress_callback is None:
             iterable = tqdm(iterable, total=total_steps, desc="Simulating")
 
-        soc_values, adj_prod_values, adj_cons_values = [], [], []
+        soc_values, adj_prod_values, adj_cons_values, battery_net_values = [], [], [], []
         for i, (index, row) in enumerate(iterable):
             if progress_callback:
                 progress_callback(i + 1, total_steps)
@@ -64,6 +64,11 @@ class Simulator:
             # 3. Grid Interaction Logic (The "net_grid_energy" formula)
             # This logic ensures grid flows are non-negative.
             net_grid_energy = (production - consumption) - (to_battery - from_battery) + (to_grid - from_grid)
+            # What the battery system actually took from (+) or gave to (-) the
+            # home's connection this interval, standby draw included: the
+            # battery part of the formula above. Billing uses it to tell
+            # battery charging/discharging apart from household flows.
+            battery_net = (to_battery - from_battery) - (to_grid - from_grid)
             
             if net_grid_energy >= 0:
                 adj_prod = net_grid_energy
@@ -76,6 +81,7 @@ class Simulator:
             soc_values.append(self.battery.get_soc())
             adj_prod_values.append(adj_prod)
             adj_cons_values.append(adj_cons)
+            battery_net_values.append(battery_net)
 
         # Assign by position, not with `.at[index, col]`: that creates new
         # columns via a pattern pandas 4 turns into a KeyError, and with
@@ -84,6 +90,7 @@ class Simulator:
         result_df['battery_soc'] = np.asarray(soc_values, dtype=float)
         result_df['adjusted_production'] = np.asarray(adj_prod_values, dtype=float)
         result_df['adjusted_consumption'] = np.asarray(adj_cons_values, dtype=float)
+        result_df['battery_net_kwh'] = np.asarray(battery_net_values, dtype=float)
 
         # Final totals
         final_soc_kwh = self.battery.get_soc_kwh()
@@ -98,5 +105,6 @@ class Simulator:
             final_soc_pct=self.battery.get_soc(),
             final_soc_kwh=final_soc_kwh,
             delta_soc_kwh=final_soc_kwh - initial_soc_kwh,
-            total_cycles=total_cycles
+            total_cycles=total_cycles,
+            round_trip_efficiency=getattr(self.battery, 'efficiency', 1.0),
         )

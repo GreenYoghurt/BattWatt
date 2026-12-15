@@ -231,3 +231,23 @@ def sweep_breakdown_options(rows, efficiency=0.90):
     size at one efficiency (90%, as the comparison charts), so the table stays
     readable instead of holding all 12 combinations per provider."""
     return [(f"{r['size_kwh']} kWh", i) for i, r in enumerate(rows) if r['efficiency'] == efficiency]
+
+
+def battery_tax_exemption_note(data):
+    """Dutch note for a stored result simulated with the 2027 battery correction
+    on energy tax switched on (None when it was off). Gives the exempt kWh per
+    battery for Leverancier 1, so the effect is visible next to the totals."""
+    context = data.get('report_context') or {}
+    if not context.get('battery_tax_exemption'):
+        return None
+    if 'rows' in data:
+        amounts = [r['breakdown_simulated'].get('energiebelasting_vrijgesteld_kwh', 0.0) for r in data['rows']]
+        detail = f"tot {max(amounts, default=0.0):,.0f} kWh per batterijconfiguratie" if amounts else ""
+    else:
+        detail = ", ".join(
+            f"{r['label']}: {r['breakdown_simulated'].get('energiebelasting_vrijgesteld_kwh', 0.0):,.0f} kWh"
+            for r in data.get('all_results', []))
+    return ("Geen dubbele energiebelasting op batterijstroom (vanaf 2027) staat aan: over stroom die van het "
+            "net in de batterij ging en weer aan het net is teruggeleverd, is geen energiebelasting gerekend"
+            + (f" ({detail})" if detail else "") + ". Dit geldt alleen als je leverancier en batterij deze "
+            "regeling ondersteunen; leveranciers zijn niet verplicht mee te doen.")
